@@ -1,0 +1,4 @@
+module CThumb {
+  header "thumb_extractor.h"
+  export *
+}
