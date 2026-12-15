@@ -2,6 +2,27 @@
 
 基于 SwiftUI、AppKit 与精简版 `libmpv` 的极致轻量原生 macOS 本地视频播放器（最低支持 macOS 14，arm64）。软件核心完全纯净中立，不含任何内置视频网站、网页解析器或网络下载器；所有扩展能力均通过可选本地插件由用户自行决定是否导入。
 
+## 界面预览
+
+<p align="center">
+  <img src="docs/screenshots/home.png" alt="VedioSoul 纯净首页（孔雀墨青 × 旧绢米 丝绸律动背景）" width="100%">
+</p>
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/player.png" alt="沉浸播放与中英双语字幕" width="100%">
+      <br>
+      <sub>沉浸播放、液态玻璃控制栏与双语字幕</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/settings.png" alt="液态玻璃设置与手势控制面板" width="100%">
+      <br>
+      <sub>液态玻璃设置面板（音轨 / 快捷键 / 手势 / 插件）</sub>
+    </td>
+  </tr>
+</table>
+
 ## 主要特性
 
 - **极简纯净本地播放**：孔雀墨青 × 旧绢米 液态玻璃主题、自动隐藏标题栏与控制栏、全屏自动隐藏鼠标光标、丝滑全屏与双指/鼠标手势及快捷键自定义。
