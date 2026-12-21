@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct PluginsTabView: View {
   @Environment(PlayerModel.self) private var model
@@ -17,7 +18,7 @@ struct PluginsTabView: View {
               Text("未安装任何插件")
                 .font(.callout.weight(.medium))
                 .foregroundStyle(Theme.primaryText)
-              Text("VedioSoul 默认仅提供纯净本地播放；如有需要，可自行导入本地插件目录（包含 manifest.json）扩展能力。")
+              Text("VedioSoul 默认仅提供纯净本地播放；如有需要，可导入本地插件 .zip 压缩包或插件目录扩展能力。")
                 .font(.caption2)
                 .foregroundStyle(Theme.secondaryText)
                 .multilineTextAlignment(.center)
@@ -74,11 +75,12 @@ struct PluginsTabView: View {
     let panel = NSOpenPanel()
     panel.allowsMultipleSelection = false
     panel.canChooseDirectories = true
-    panel.canChooseFiles = false
-    panel.message = "选择包含 manifest.json 的插件文件夹"
-    guard panel.runModal() == .OK, let folder = panel.url else { return }
+    panel.canChooseFiles = true
+    panel.allowedContentTypes = [.zip]
+    panel.message = "选择插件 .zip 压缩包或插件文件夹"
+    guard panel.runModal() == .OK, let sourceURL = panel.url else { return }
     do {
-      let installed = try model.pluginManager.importPlugin(from: folder)
+      let installed = try model.pluginManager.importPlugin(from: sourceURL)
       feedbackMessage = "已导入：\(installed.manifest.name)"
     } catch {
       feedbackMessage = error.localizedDescription

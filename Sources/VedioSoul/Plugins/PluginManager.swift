@@ -156,7 +156,64 @@ final class PluginManager {
   }
 
   @discardableResult
-  func importPlugin(from folderURL: URL) throws -> InstalledPlugin {
+  func importPlugin(from sourceURL: URL) throws -> InstalledPlugin {
+    let isDir = (try? sourceURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+    if isDir {
+      return try importPluginFolder(from: sourceURL)
+    }
+
+    guard sourceURL.pathExtension.lowercased() == "zip" else {
+      throw PluginError.invalidArchive
+    }
+
+    let fm = FileManager.default
+    let tempDir = fm.temporaryDirectory.appendingPathComponent("VedioSoul-PluginImport-\(UUID().uuidString)", isDirectory: true)
+    try fm.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: tempDir) }
+
+    let proc = Process()
+    proc.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+    proc.arguments = ["-xk", sourceURL.path, tempDir.path]
+    proc.standardOutput = Pipe()
+    proc.standardError = Pipe()
+    do {
+      try proc.run()
+      proc.waitUntilExit()
+    } catch {
+      throw PluginError.invalidArchive
+    }
+    guard proc.terminationStatus == 0 else {
+      throw PluginError.invalidArchive
+    }
+
+    let rootManifest = tempDir.appendingPathComponent("manifest.json")
+    let pluginRoot: URL
+    if fm.fileExists(atPath: rootManifest.path) {
+      pluginRoot = tempDir
+    } else if let entries = try? fm.contentsOfDirectory(
+      at: tempDir,
+      includingPropertiesForKeys: [.isDirectoryKey],
+      options: [.skipsHiddenFiles]
+    ), let found = entries.first(where: { entry in
+      guard entry.lastPathComponent != "__MACOSX" else { return false }
+      let entryIsDir = (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+      return entryIsDir && fm.fileExists(atPath: entry.appendingPathComponent("manifest.json").path)
+    }) {
+      pluginRoot = found
+    } else {
+      throw PluginError.invalidManifest
+    }
+
+    let stdTemp = tempDir.standardizedFileURL.path
+    let stdRoot = pluginRoot.standardizedFileURL.path
+    guard stdRoot == stdTemp || stdRoot.hasPrefix(stdTemp + "/") else {
+      throw PluginError.invalidManifest
+    }
+
+    return try importPluginFolder(from: pluginRoot)
+  }
+
+  private func importPluginFolder(from folderURL: URL) throws -> InstalledPlugin {
     let fm = FileManager.default
     let manifestURL = folderURL.appendingPathComponent("manifest.json")
     guard let data = try? Data(contentsOf: manifestURL),

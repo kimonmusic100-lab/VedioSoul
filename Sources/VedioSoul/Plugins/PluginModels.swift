@@ -241,6 +241,7 @@ struct PluginActionResult: Codable, Sendable {
 enum PluginError: LocalizedError {
   case invalidManifest
   case missingExecutable
+  case invalidArchive
   case invalidOutput
   case pluginMessage(String)
 
@@ -250,6 +251,8 @@ enum PluginError: LocalizedError {
       return "插件缺少有效的 manifest.json"
     case .missingExecutable:
       return "插件缺少可执行入口文件"
+    case .invalidArchive:
+      return "无法解压该插件压缩包"
     case .invalidOutput:
       return "插件返回数据格式无效"
     case .pluginMessage(let message):
