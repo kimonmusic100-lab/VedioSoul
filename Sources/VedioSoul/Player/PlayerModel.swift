@@ -30,6 +30,7 @@ struct OSDMessage: Equatable {
 @Observable
 final class PlayerModel: MPVControllerDelegate {
   static let shared = PlayerModel()
+  static let defaultWindowSize = NSSize(width: 1080, height: 680)
 
   var isPaused: Bool = true
   var position: Double = 0
@@ -108,6 +109,18 @@ final class PlayerModel: MPVControllerDelegate {
   var videoDisplayWidth: Int = 0
   var videoDisplayHeight: Int = 0
   var hasVideoTrack: Bool = false
+  var videoRotation: Int = 0
+  var videoZoom: Double = 0
+  var videoPanX: Double = 0
+  var videoPanY: Double = 0
+
+  var videoZoomPercent: Int {
+    Int((pow(2.0, videoZoom) * 100).rounded())
+  }
+
+  var isVideoTransformed: Bool {
+    abs(videoZoom) > 0.005 || abs(videoPanX) > 0.005 || abs(videoPanY) > 0.005
+  }
 
   var autoLoadSameDirectory: Bool {
     didSet { UserDefaults.standard.set(autoLoadSameDirectory, forKey: "autoLoadSameDirectory") }
@@ -145,6 +158,10 @@ final class PlayerModel: MPVControllerDelegate {
     currentFilePath?.contains("://") ?? false
   }
 
+  var isPlayingInEmbeddedPluginStage: Bool {
+    !isFullscreen && pluginManager.activeChannelPlugin?.manifest.usesEmbeddedPlayer == true
+  }
+
   var isHoveringControls: Bool = false
   var isHoveringSidePanel: Bool = false
   var isMouseInsideWindow: Bool = false
@@ -159,18 +176,30 @@ final class PlayerModel: MPVControllerDelegate {
   let pluginManager = PluginManager()
   var lockedMediaTitle: String? = nil
   var playbackOriginPluginID: String? = nil
+  var playbackOriginVideo: PluginVideoItem? = nil
   var pluginPlayTicket: Int = 0
   private var osdTimer: Timer?
   var scrollSeekAccumulator: Double = 0
   var lastScrollSeekTime: TimeInterval = 0
+  var zoomLockedAtOriginal: Bool = false
+  var zoomLockLastEventTime: TimeInterval = 0
   var didAutoResizeForCurrentFile: Bool = false
+  var didApplyLaunchWindowSize: Bool = false
   var didRequestArtworkForPath: String?
   let sleepPreventer = SleepPreventer()
   let nowPlaying = NowPlayingController()
   var pendingLocalBilingualAutoSub: Bool = false
 
   var canAutoHide: Bool {
-    hasMedia && !isPaused && !isSeeking && !isHoveringControls && !isHoveringSidePanel && !isPluginURLModalPresented
+    hasMedia
+      && !isPaused
+      && !isSeeking
+      && !isHoveringControls
+      && !isHoveringSidePanel
+      && !isPluginURLModalPresented
+      && !pluginManager.isStageHistoryExpanded
+      && pluginManager.activeChannelPanel == .none
+      && pluginManager.pendingActionConfirmation == nil
   }
 
   var canPlayPrevious: Bool {
@@ -222,6 +251,7 @@ final class PlayerModel: MPVControllerDelegate {
     self.videoView.onDoubleClick = { [weak self] in self?.handleVideoDoubleClick() }
     self.videoView.onHorizontalScroll = { [weak self] delta in self?.handleHorizontalScroll(delta: delta) }
     self.videoView.onVerticalScroll = { [weak self] delta in self?.handleVerticalScroll(delta: delta) }
+    self.videoView.onPanVideo = { [weak self] dx, dy in self?.handlePanVideo(dx: dx, dy: dy) }
     self.videoView.onPinchFullscreen = { [weak self] entering in self?.handlePinch(enteringFullscreen: entering) }
     self.videoView.onFullscreenTransitionChanged = { [weak self] active in self?.isInFullscreenTransition = active }
     self.videoView.onAttachedToWindow = { [weak self] in
@@ -232,6 +262,8 @@ final class PlayerModel: MPVControllerDelegate {
          self.videoDisplayWidth > 0,
          self.videoDisplayHeight > 0 {
         self.fitWindowToVideoAspect(animated: false)
+      } else {
+        self.ensureFixedLaunchWindowSize()
       }
     }
     self.videoView.onFullscreenStateChanged = { [weak self] active in
@@ -241,6 +273,10 @@ final class PlayerModel: MPVControllerDelegate {
       if active && self.hasMedia {
         self.isMouseInsideWindow = true
         self.scheduleHideTimer()
+      } else if !active {
+        DispatchQueue.main.async { [weak self] in
+          self?.applyDefaultWindowSize(animated: true, center: true)
+        }
       }
     }
     syncMPVSubtitleVisibility()
@@ -251,6 +287,7 @@ final class PlayerModel: MPVControllerDelegate {
     savePreviousWatchLater: Bool = true,
     preferredTitle: String? = nil,
     originPluginID: String? = nil,
+    originVideo: PluginVideoItem? = nil,
     referrer: String? = nil,
     userAgent: String? = nil,
     proxy: String? = nil
@@ -285,6 +322,7 @@ final class PlayerModel: MPVControllerDelegate {
     currentFilePath = first
     lockedMediaTitle = resolvedPreferredTitle
     playbackOriginPluginID = originPluginID
+    playbackOriginVideo = originVideo
     pluginManager.resolvingVideoID = nil
     if let resolvedPreferredTitle {
       title = resolvedPreferredTitle
@@ -304,6 +342,9 @@ final class PlayerModel: MPVControllerDelegate {
     primarySubText = ""
     secondarySubText = ""
     mpv.setString("secondary-sid", "no")
+    resetVideoRotation()
+    resetVideoZoom(showFeedback: false)
+    resetVideoPan()
     syncMPVSubtitleVisibility()
 
     mpv.setNetworkProxy(proxy)
@@ -365,6 +406,7 @@ final class PlayerModel: MPVControllerDelegate {
     title = ""
     lockedMediaTitle = nil
     playbackOriginPluginID = nil
+    playbackOriginVideo = nil
     currentFilePath = nil
     primarySubText = ""
     secondarySubText = ""
@@ -372,10 +414,57 @@ final class PlayerModel: MPVControllerDelegate {
     duration = 0
     chapters = []
     currentChapterIndex = -1
+    resetVideoRotation()
+    resetVideoZoom(showFeedback: false)
+    resetVideoPan()
     controlsVisible = true
-    (videoView.window ?? NSApp.keyWindow)?.resizeIncrements = NSSize(width: 1, height: 1)
+    if !isFullscreen {
+      applyDefaultWindowSize(animated: true, center: true)
+    } else {
+      (videoView.window ?? NSApp.keyWindow)?.resizeIncrements = NSSize(width: 1, height: 1)
+    }
     updateSleepAssertion()
     pushNowPlaying(force: true)
+  }
+
+  func leaveChannelToHome() {
+    if hasMedia {
+      hideTimer?.invalidate()
+      hideTimer = nil
+      persistWatchLaterIfNeeded()
+      recordCurrentFileInHistory(forceSave: true)
+      openTicket += 1
+      pluginPlayTicket += 1
+      pendingLocalBilingualAutoSub = false
+      thumbnailService.reset()
+      mpv.command(["stop"])
+      hasMedia = false
+      isPaused = true
+      isHoveringControls = false
+      isHoveringSidePanel = false
+      activePanel = .none
+      title = ""
+      lockedMediaTitle = nil
+      playbackOriginPluginID = nil
+      playbackOriginVideo = nil
+      currentFilePath = nil
+      primarySubText = ""
+      secondarySubText = ""
+      position = 0
+      duration = 0
+      chapters = []
+      currentChapterIndex = -1
+      resetVideoRotation()
+      resetVideoZoom(showFeedback: false)
+      resetVideoPan()
+      controlsVisible = true
+      if !isFullscreen {
+        applyDefaultWindowSize(animated: true, center: true)
+      }
+      updateSleepAssertion()
+      pushNowPlaying(force: true)
+    }
+    pluginManager.returnHome()
   }
 
   func seek(to target: Double, exact: Bool) {
@@ -488,6 +577,7 @@ final class PlayerModel: MPVControllerDelegate {
         recordCurrentFileInHistory(forceSave: true)
       }
     case ("idle-active", .flag(let idle)):
+      let wasPlaying = hasMedia
       hasMedia = !idle
       if idle {
         primarySubText = ""
@@ -497,8 +587,12 @@ final class PlayerModel: MPVControllerDelegate {
       updateControlsHoldState()
       updateSleepAssertion()
       pushNowPlaying(force: true)
-      if idle, let window = videoView.window ?? NSApp.keyWindow {
-        window.resizeIncrements = NSSize(width: 1, height: 1)
+      if idle {
+        if wasPlaying && !isFullscreen {
+          applyDefaultWindowSize(animated: true, center: true)
+        } else if let window = videoView.window ?? NSApp.keyWindow {
+          window.resizeIncrements = NSSize(width: 1, height: 1)
+        }
       }
     case ("playlist", .node(.array(let entries))):
       playlist = entries.enumerated().compactMap { idx, entry in

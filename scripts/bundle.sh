@@ -84,6 +84,7 @@ while queue:
 PY
 
 if [[ "${CFG}" == "release" ]]; then
+  install_name_tool -delete_rpath "${ROOT_DIR}/deps/lib" "${MACOS_DIR}/VedioSoul" 2>/dev/null || true
   strip -x "${MACOS_DIR}/VedioSoul"
   for dylib in "${FRAMEWORKS_DIR}/"*.dylib; do
     strip -x "${dylib}" 2>/dev/null || true

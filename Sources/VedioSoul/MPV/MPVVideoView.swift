@@ -15,6 +15,7 @@ final class MPVVideoView: NSView {
   var onDoubleClick: (() -> Void)?
   var onHorizontalScroll: ((CGFloat) -> Void)?
   var onVerticalScroll: ((CGFloat) -> Void)?
+  var onPanVideo: ((CGFloat, CGFloat) -> Void)?
   var onPinchFullscreen: ((Bool) -> Void)?
   var onFullscreenTransitionChanged: ((Bool) -> Void)?
   var onAttachedToWindow: (() -> Void)?
@@ -25,6 +26,9 @@ final class MPVVideoView: NSView {
   private var clickSuppressionOrigin: NSPoint?
   private var clickSuppressionTimestamp: TimeInterval = 0
   private var activeScrollAxis: GestureAxis?
+  private var isMousePanning = false
+  private var lastMousePanLocation: NSPoint?
+  private var threeFingerPrevCenter: CGPoint?
   private var pinchDeltaSum: CGFloat = 0
   private var pinchFired = false
 
@@ -40,6 +44,8 @@ final class MPVVideoView: NSView {
     autoresizingMask = [.width, .height]
     wantsBestResolutionOpenGLSurface = true
     videoLayer.contentsScale = NSScreen.main?.backingScaleFactor ?? 2.0
+    allowedTouchTypes = [.indirect]
+    wantsRestingTouches = false
   }
 
   @available(*, unavailable)
@@ -179,6 +185,14 @@ final class MPVVideoView: NSView {
   }
 
   override func mouseDown(with event: NSEvent) {
+    if event.modifierFlags.contains(.command) {
+      isMousePanning = true
+      lastMousePanLocation = event.locationInWindow
+      clickSuppressionOrigin = nil
+      threeFingerPrevCenter = nil
+      NSCursor.closedHand.set()
+      return
+    }
     if event.clickCount == 2 {
       clickSuppressionOrigin = nil
       onDoubleClick?()
@@ -190,9 +204,85 @@ final class MPVVideoView: NSView {
     super.mouseDown(with: event)
   }
 
+  override func mouseDragged(with event: NSEvent) {
+    if isMousePanning {
+      let current = event.locationInWindow
+      if let last = lastMousePanLocation {
+        let dx = current.x - last.x
+        let dy = current.y - last.y
+        if abs(dx) > 0.01 || abs(dy) > 0.01 {
+          onPanVideo?(dx, dy)
+        }
+      }
+      lastMousePanLocation = current
+      return
+    }
+    super.mouseDragged(with: event)
+  }
+
+  override func mouseUp(with event: NSEvent) {
+    if isMousePanning {
+      isMousePanning = false
+      lastMousePanLocation = nil
+      NSCursor.arrow.set()
+      return
+    }
+    super.mouseUp(with: event)
+  }
+
+  private func threeFingerCentroid(in event: NSEvent) -> CGPoint? {
+    guard !isMousePanning, event.modifierFlags.contains(.command) else { return nil }
+    let touches = event.touches(matching: .touching, in: self).filter { $0.type == .indirect }
+    guard touches.count == 3 else { return nil }
+    var sumX: CGFloat = 0
+    var sumY: CGFloat = 0
+    for touch in touches {
+      sumX += touch.normalizedPosition.x
+      sumY += touch.normalizedPosition.y
+    }
+    return CGPoint(x: sumX / 3.0, y: sumY / 3.0)
+  }
+
+  override func touchesBegan(with event: NSEvent) {
+    threeFingerPrevCenter = threeFingerCentroid(in: event)
+    super.touchesBegan(with: event)
+  }
+
+  override func touchesMoved(with event: NSEvent) {
+    if let center = threeFingerCentroid(in: event) {
+      if let prev = threeFingerPrevCenter {
+        let spanW = max(bounds.width, 640)
+        let spanH = max(bounds.height, 420)
+        let dx = (center.x - prev.x) * spanW * 1.1
+        let dy = (center.y - prev.y) * spanH * 1.1
+        if abs(dx) > 0.05 || abs(dy) > 0.05 {
+          onPanVideo?(dx, dy)
+        }
+      }
+      threeFingerPrevCenter = center
+    } else {
+      threeFingerPrevCenter = nil
+    }
+    super.touchesMoved(with: event)
+  }
+
+  override func touchesEnded(with event: NSEvent) {
+    threeFingerPrevCenter = threeFingerCentroid(in: event)
+    super.touchesEnded(with: event)
+  }
+
+  override func touchesCancelled(with event: NSEvent) {
+    threeFingerPrevCenter = threeFingerCentroid(in: event)
+    super.touchesCancelled(with: event)
+  }
+
   override func scrollWheel(with event: NSEvent) {
     guard event.momentumPhase.isEmpty else {
       super.scrollWheel(with: event)
+      return
+    }
+    if event.modifierFlags.contains(.command) {
+      activeScrollAxis = nil
       return
     }
 
@@ -264,6 +354,9 @@ final class MPVVideoView: NSView {
     window.titlebarAppearsTransparent = true
     window.titleVisibility = .hidden
     window.titlebarSeparatorStyle = .none
+    window.isRestorable = false
+    window.setFrameAutosaveName("")
+    window.minSize = NSSize(width: 640, height: 420)
   }
 
   private func detachWindowObservers() {

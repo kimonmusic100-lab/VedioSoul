@@ -3,13 +3,38 @@ import SwiftUI
 struct PlayerView: View {
   @Environment(PlayerModel.self) private var model
   @State private var renderedPanel: SidePanel = .playlist
+  @State private var isBackHovered = false
 
   var body: some View {
     let isPanelOpen = model.activePanel != .none
     let currentPanel = isPanelOpen ? model.activePanel : renderedPanel
     let panelWidth: CGFloat = 340
-    let showControls = model.hasMedia && model.controlsVisible && !model.isInFullscreenTransition
+    let activeChannelPlugin = model.pluginManager.activeChannelPlugin
+    let isEmbeddedPluginActive = !model.isFullscreen && activeChannelPlugin?.manifest.usesEmbeddedPlayer == true
+    let showControls = !isEmbeddedPluginActive && model.hasMedia && model.controlsVisible && !model.isInFullscreenTransition
     let cardShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+
+    let embeddedFullscreenControls: EmbeddedStageControls? = {
+      guard model.isFullscreen,
+            model.hasMedia,
+            let originID = model.playbackOriginPluginID,
+            let originPlugin = model.pluginManager.plugin(for: originID),
+            originPlugin.manifest.usesEmbeddedPlayer,
+            let originVideo = model.playbackOriginVideo else {
+        return nil
+      }
+      let live = model.pluginManager.liveVideo(id: originVideo.id, pluginID: originID) ?? originVideo
+      let primary = model.pluginManager.effectiveItemActions(for: live, plugin: originPlugin)
+        .first { $0.destructive != true }
+      let isRunning = primary.map { model.pluginManager.runningActionKey == "\(originID)::\(live.id)::\($0.id)" } ?? false
+      return EmbeddedStageControls(
+        plugin: originPlugin,
+        video: live,
+        primaryAction: primary,
+        badge: live.badge,
+        isActionRunning: isRunning
+      )
+    }()
 
     ZStack(alignment: .bottom) {
       MPVVideoRepresentable(videoView: model.videoView)
@@ -20,9 +45,14 @@ struct PlayerView: View {
           .zIndex(3)
       }
 
-      if !model.hasMedia {
+      if isEmbeddedPluginActive, let plugin = activeChannelPlugin {
+        ChannelDetailView(plugin: plugin)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .zIndex(2)
+          .transition(.opacity)
+      } else if !model.hasMedia {
         Group {
-          if let plugin = model.pluginManager.activeChannelPlugin {
+          if let plugin = activeChannelPlugin {
             ChannelDetailView(plugin: plugin)
           } else {
             HomeView()
@@ -33,7 +63,7 @@ struct PlayerView: View {
         .transition(.opacity)
       }
 
-      if model.hasMedia {
+      if model.hasMedia && !isEmbeddedPluginActive {
         let showTitlebar = model.isFullscreen
           ? showControls
           : (!model.autoHideTitlebar || showControls)
@@ -68,26 +98,33 @@ struct PlayerView: View {
             Button {
               model.stopPlaybackAndReturn()
             } label: {
+              let capsule = Capsule(style: .continuous)
               HStack(spacing: 5) {
                 Image(systemName: "chevron.left")
                   .font(.system(size: 11, weight: .semibold))
                 Text(backLabel)
                   .font(.system(size: 12, weight: .medium))
               }
-              .foregroundStyle(Theme.primaryText)
+              .foregroundStyle(isBackHovered ? Theme.silkBright : Theme.primaryText)
               .padding(.horizontal, 11)
               .padding(.vertical, 5)
-              .peacockGlass(Capsule(style: .continuous))
-              .overlay(
-                Capsule(style: .continuous)
-                  .stroke(Theme.surfaceBorder, lineWidth: 1)
+              .peacockGlass(capsule)
+              .background(
+                capsule.fill(isBackHovered ? Theme.pillHoverBg : Color.clear)
               )
+              .overlay(
+                capsule.stroke(isBackHovered ? Theme.currentRowBorder : Theme.surfaceBorder, lineWidth: 1)
+              )
+              .contentShape(capsule)
+              .animation(.easeOut(duration: 0.12), value: isBackHovered)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(SnappyButtonStyle())
+            .pointerCursor()
             .help("停止播放并返回 (⇧⌘H)")
             .padding(.leading, 18)
             .padding(.top, model.isFullscreen ? 14 : 36)
             .onHover { hovering in
+              isBackHovered = hovering
               model.setHoveringControls(hovering)
             }
           }
@@ -100,8 +137,8 @@ struct PlayerView: View {
         .animation(.easeInOut(duration: 0.22), value: showTitlebar)
       }
 
-      if model.hasMedia {
-        ControlBar()
+      if model.hasMedia && !isEmbeddedPluginActive {
+        ControlBar(embeddedStage: embeddedFullscreenControls)
           .padding(.leading, 20)
           .padding(.trailing, isPanelOpen ? panelWidth + 28 : 20)
           .padding(.bottom, 18)

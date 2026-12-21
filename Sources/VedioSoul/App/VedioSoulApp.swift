@@ -86,6 +86,10 @@ struct VedioSoulApp: App {
         .keyboardShortcut("0", modifiers: .command)
         .disabled(!model.hasMedia)
 
+        Button("重置默认窗口尺寸") {
+          model.applyDefaultWindowSize(animated: true, center: true)
+        }
+
         Toggle(
           "窗口自适应视频比例",
           isOn: Binding(
@@ -93,6 +97,19 @@ struct VedioSoulApp: App {
             set: { model.autoResizeWindowToVideo = $0 }
           )
         )
+
+        Divider()
+
+        Button("顺时针旋转 90°") {
+          model.rotateVideoClockwise()
+        }
+        .keyboardShortcut("r", modifiers: .command)
+        .disabled(!model.hasMedia)
+
+        Button("重置画面缩放与位置") {
+          model.resetVideoZoom()
+        }
+        .disabled(!model.hasMedia || !model.isVideoTransformed)
 
         Divider()
 

@@ -2,6 +2,20 @@ import AppKit
 import Foundation
 import Observation
 
+enum ChannelSidePanel: Equatable {
+  case none
+  case history
+  case settings
+}
+
+struct PendingPluginActionConfirmation: Identifiable, Equatable {
+  let id = UUID()
+  let plugin: InstalledPlugin
+  let action: PluginAction
+  let video: PluginVideoItem?
+  let confirmation: PluginActionConfirmation
+}
+
 @Observable
 final class PluginManager {
   struct FeedState: Equatable {
@@ -9,6 +23,16 @@ final class PluginManager {
     var nextCursor: String? = nil
     var hasNextPage: Bool = false
     var totalCount: Int? = nil
+    var statusText: String? = nil
+    var statusActive: Bool? = nil
+    var statusAction: PluginAction? = nil
+    var channelActions: [PluginAction]? = nil
+    var folderAction: PluginAction? = nil
+    var refreshAction: PluginAction? = nil
+    var clearAction: PluginAction? = nil
+    var settings: [PluginSettingField] = []
+    var settingsActions: [PluginAction] = []
+    var pollInterval: Double? = nil
     var isLoading: Bool = false
     var isLoadingMore: Bool = false
     var errorMessage: String? = nil
@@ -16,16 +40,26 @@ final class PluginManager {
   }
 
   private static let disabledKey = "disabledPluginIDs"
+  private static let layoutOverridesKey = "pluginLayoutOverrides"
+  private static let maxPluginHistoryItems = 200
 
   var plugins: [InstalledPlugin] = []
   var activeChannelPluginID: String? = nil
+  var activeChannelPanel: ChannelSidePanel = .none
+  var isHomePluginsExpanded: Bool = false
+  var isStageHistoryExpanded: Bool = false
+  var pendingActionConfirmation: PendingPluginActionConfirmation? = nil
   var selectedHomePluginID: String? = nil
   var selectedFilterByPlugin: [String: String] = [:]
   var searchQueryByPlugin: [String: String] = [:]
+  var layoutOverrides: [String: PluginFeedLayout] = [:]
+  var pluginHistories: [String: [PluginHistoryItem]] = [:]
   var resolvingVideoID: String? = nil
+  var runningActionKey: String? = nil
 
   private var feeds: [String: FeedState] = [:]
   private var loadGeneration: [String: Int] = [:]
+  private var lastPluginHistorySaveTime: [String: TimeInterval] = [:]
   private var disabledIDs: Set<String>
 
   static var pluginsDirectory: URL {
@@ -34,9 +68,27 @@ final class PluginManager {
     return dir
   }
 
+  static func pluginDataDirectory(for pluginID: String) -> URL {
+    let safe = pluginID.replacingOccurrences(of: "/", with: "_")
+    let dir = HistoryStore.appSupportDir
+      .appendingPathComponent("PluginData", isDirectory: true)
+      .appendingPathComponent(safe, isDirectory: true)
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    return dir
+  }
+
   init() {
     let saved = UserDefaults.standard.stringArray(forKey: Self.disabledKey) ?? []
     self.disabledIDs = Set(saved)
+    if let rawLayouts = UserDefaults.standard.dictionary(forKey: Self.layoutOverridesKey) as? [String: String] {
+      var parsed: [String: PluginFeedLayout] = [:]
+      for (key, value) in rawLayouts {
+        if let layout = PluginFeedLayout(rawValue: value) {
+          parsed[key] = layout
+        }
+      }
+      self.layoutOverrides = parsed
+    }
     reload()
   }
 
@@ -183,6 +235,71 @@ final class PluginManager {
 
   // MARK: - Channel Feeds
 
+  func effectiveChannelActions(for plugin: InstalledPlugin) -> [PluginAction] {
+    feedState(for: plugin.id).channelActions ?? plugin.manifest.channelActions ?? []
+  }
+
+  func effectiveStatusAction(for plugin: InstalledPlugin) -> PluginAction? {
+    feedState(for: plugin.id).statusAction ?? plugin.manifest.statusAction
+  }
+
+  func effectiveFolderAction(for plugin: InstalledPlugin) -> PluginAction? {
+    feedState(for: plugin.id).folderAction ?? plugin.manifest.folderAction
+  }
+
+  func effectiveRefreshAction(for plugin: InstalledPlugin) -> PluginAction? {
+    feedState(for: plugin.id).refreshAction ?? plugin.manifest.refreshAction
+  }
+
+  func effectiveClearAction(for plugin: InstalledPlugin) -> PluginAction? {
+    feedState(for: plugin.id).clearAction ?? plugin.manifest.clearAction
+  }
+
+  func selectedFilterMode(for plugin: InstalledPlugin) -> String? {
+    let selected = selectedFilterID(for: plugin.id)
+    return plugin.manifest.effectiveFilters.first { $0.id == selected }?.mode
+  }
+
+  func stageFilterID(for plugin: InstalledPlugin) -> String? {
+    plugin.manifest.effectiveFilters.first { $0.mode == "stage" }?.id
+  }
+
+  func liveVideo(id: String, pluginID: String) -> PluginVideoItem? {
+    let prefix = "\(pluginID)::"
+    for (key, state) in feeds where key.hasPrefix(prefix) {
+      if let found = state.videos.first(where: { $0.id == id }) {
+        return found
+      }
+    }
+    return nil
+  }
+
+  func effectiveItemActions(for video: PluginVideoItem, plugin: InstalledPlugin) -> [PluginAction] {
+    video.itemActions ?? plugin.manifest.itemActions ?? []
+  }
+
+  func effectiveListSectionTitle(for plugin: InstalledPlugin) -> String {
+    plugin.manifest.effectiveListSectionTitle
+  }
+
+  func effectiveLayout(for plugin: InstalledPlugin) -> PluginFeedLayout {
+    layoutOverrides[plugin.id] ?? plugin.manifest.effectiveLayout
+  }
+
+  func setLayout(_ layout: PluginFeedLayout, for pluginID: String) {
+    layoutOverrides[pluginID] = layout
+    let encoded = layoutOverrides.mapValues(\.rawValue)
+    UserDefaults.standard.set(encoded, forKey: Self.layoutOverridesKey)
+  }
+
+  func toggleChannelPanel(_ panel: ChannelSidePanel) {
+    activeChannelPanel = (activeChannelPanel == panel) ? .none : panel
+  }
+
+  func closeChannelPanel() {
+    activeChannelPanel = .none
+  }
+
   func selectedFilterID(for pluginID: String) -> String {
     if let selected = selectedFilterByPlugin[pluginID] {
       return selected
@@ -224,12 +341,124 @@ final class PluginManager {
 
   func openChannel(_ id: String) {
     activeChannelPluginID = id
+    activeChannelPanel = .none
+    isHomePluginsExpanded = false
+    isStageHistoryExpanded = false
+    pendingActionConfirmation = nil
     selectedHomePluginID = id
     loadIfNeeded(pluginID: id)
   }
 
   func returnHome() {
     activeChannelPluginID = nil
+    activeChannelPanel = .none
+    isStageHistoryExpanded = false
+    pendingActionConfirmation = nil
+  }
+
+  // MARK: - Isolated Per-Plugin History
+
+  private func pluginHistoryURL(for pluginID: String) -> URL {
+    Self.pluginDataDirectory(for: pluginID).appendingPathComponent("playback_history.json")
+  }
+
+  private func ensurePluginHistoryLoaded(for pluginID: String) -> [PluginHistoryItem] {
+    if let existing = pluginHistories[pluginID] {
+      return existing
+    }
+    let url = pluginHistoryURL(for: pluginID)
+    guard let data = try? Data(contentsOf: url) else {
+      pluginHistories[pluginID] = []
+      return []
+    }
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .iso8601
+    let items = ((try? decoder.decode([PluginHistoryItem].self, from: data)) ?? [])
+      .sorted { $0.lastPlayedAt > $1.lastPlayedAt }
+    pluginHistories[pluginID] = items
+    return items
+  }
+
+  private func savePluginHistory(_ items: [PluginHistoryItem], for pluginID: String) {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+    encoder.dateEncodingStrategy = .iso8601
+    guard let data = try? encoder.encode(items) else { return }
+    try? data.write(to: pluginHistoryURL(for: pluginID), options: .atomic)
+  }
+
+  func pluginHistory(for pluginID: String) -> [PluginHistoryItem] {
+    ensurePluginHistoryLoaded(for: pluginID)
+  }
+
+  func pluginHistoryItem(for videoID: String, pluginID: String) -> PluginHistoryItem? {
+    ensurePluginHistoryLoaded(for: pluginID).first { $0.videoID == videoID }
+  }
+
+  func recordPluginPlayback(
+    pluginID: String,
+    video: PluginVideoItem,
+    position: Double,
+    duration: Double,
+    forceSave: Bool
+  ) {
+    var items = ensurePluginHistoryLoaded(for: pluginID)
+    let now = Date()
+    let trimmedTitle = video.title.trimmingCharacters(in: .whitespacesAndNewlines)
+    let effectiveTitle = trimmedTitle.isEmpty ? "视频" : trimmedTitle
+    let effectiveDuration = duration > 0 ? duration : (video.duration ?? 0)
+
+    if let idx = items.firstIndex(where: { $0.videoID == video.id }) {
+      var existing = items.remove(at: idx)
+      existing.title = effectiveTitle
+      if let presenter = video.presenter, !presenter.isEmpty {
+        existing.presenter = presenter
+      }
+      if let thumb = video.thumbnailURL, !thumb.isEmpty {
+        existing.thumbnailURL = thumb
+      }
+      existing.lastPosition = max(0, position)
+      if effectiveDuration > 0 {
+        existing.duration = effectiveDuration
+      }
+      existing.lastPlayedAt = now
+      items.insert(existing, at: 0)
+    } else {
+      let created = PluginHistoryItem(
+        videoID: video.id,
+        canonicalURL: video.canonicalURL,
+        title: effectiveTitle,
+        presenter: video.presenter,
+        thumbnailURL: video.thumbnailURL,
+        lastPosition: max(0, position),
+        duration: max(0, effectiveDuration),
+        lastPlayedAt: now
+      )
+      items.insert(created, at: 0)
+      if items.count > Self.maxPluginHistoryItems {
+        items.removeLast(items.count - Self.maxPluginHistoryItems)
+      }
+    }
+
+    pluginHistories[pluginID] = items
+    let uptime = ProcessInfo.processInfo.systemUptime
+    let lastSave = lastPluginHistorySaveTime[pluginID] ?? 0
+    if forceSave || uptime - lastSave >= 5.0 {
+      lastPluginHistorySaveTime[pluginID] = uptime
+      savePluginHistory(items, for: pluginID)
+    }
+  }
+
+  func removePluginHistoryItem(videoID: String, pluginID: String) {
+    var items = ensurePluginHistoryLoaded(for: pluginID)
+    items.removeAll { $0.videoID == videoID }
+    pluginHistories[pluginID] = items
+    savePluginHistory(items, for: pluginID)
+  }
+
+  func clearPluginHistory(for pluginID: String) {
+    pluginHistories[pluginID] = []
+    savePluginHistory([], for: pluginID)
   }
 
   func selectFilter(_ filterID: String, for pluginID: String) {
@@ -238,7 +467,23 @@ final class PluginManager {
   }
 
   func refresh(pluginID: String) {
-    loadPage(pluginID: pluginID, filterID: selectedFilterID(for: pluginID), cursor: nil, append: false)
+    let activeFilter = selectedFilterID(for: pluginID)
+    loadPage(pluginID: pluginID, filterID: activeFilter, cursor: nil, append: false)
+    if let plugin = plugin(for: pluginID) {
+      for filter in plugin.manifest.effectiveFilters where filter.id != activeFilter {
+        let key = feedKey(pluginID: pluginID, filterID: filter.id)
+        if feeds[key] != nil {
+          loadPage(pluginID: pluginID, filterID: filter.id, cursor: nil, append: false, quiet: true)
+        }
+      }
+    }
+  }
+
+  func refreshQuietly(pluginID: String) {
+    let filterID = selectedFilterID(for: pluginID)
+    let state = feedState(for: pluginID, filterID: filterID)
+    if state.isLoading || state.isLoadingMore { return }
+    loadPage(pluginID: pluginID, filterID: filterID, cursor: nil, append: false, quiet: true)
   }
 
   func loadIfNeeded(pluginID: String) {
@@ -264,20 +509,22 @@ final class PluginManager {
     "\(pluginID)::\(filterID)"
   }
 
-  private func loadPage(pluginID: String, filterID: String, cursor: String?, append: Bool) {
+  private func loadPage(pluginID: String, filterID: String, cursor: String?, append: Bool, quiet: Bool = false) {
     guard let plugin = enabledChannelPlugins.first(where: { $0.id == pluginID }) else { return }
     let key = feedKey(pluginID: pluginID, filterID: filterID)
     let nextGen = (loadGeneration[key] ?? 0) + 1
     loadGeneration[key] = nextGen
 
-    var state = feeds[key] ?? FeedState()
-    if append {
-      state.isLoadingMore = true
-    } else {
-      state.isLoading = true
-      state.errorMessage = nil
+    if !quiet {
+      var state = feeds[key] ?? FeedState()
+      if append {
+        state.isLoadingMore = true
+      } else {
+        state.isLoading = true
+        state.errorMessage = nil
+      }
+      feeds[key] = state
     }
-    feeds[key] = state
 
     let payload: [String: Any] = [
       "action": "listVideos",
@@ -304,6 +551,16 @@ final class PluginManager {
         updated.nextCursor = page.nextCursor
         updated.hasNextPage = page.hasNextPage ?? false
         updated.totalCount = page.totalCount
+        updated.statusText = page.statusText
+        updated.statusActive = page.statusActive
+        updated.statusAction = page.statusAction
+        updated.channelActions = page.channelActions
+        updated.folderAction = page.folderAction
+        updated.refreshAction = page.refreshAction
+        updated.clearAction = page.clearAction
+        updated.settings = page.settings ?? []
+        updated.settingsActions = page.settingsActions ?? []
+        updated.pollInterval = page.pollInterval
         updated.isLoading = false
         updated.isLoadingMore = false
         updated.errorMessage = nil
@@ -314,7 +571,9 @@ final class PluginManager {
         var failed = self.feeds[key] ?? FeedState()
         failed.isLoading = false
         failed.isLoadingMore = false
-        failed.errorMessage = error.localizedDescription
+        if !quiet {
+          failed.errorMessage = error.localizedDescription
+        }
         self.feeds[key] = failed
       }
     }
@@ -350,6 +609,37 @@ final class PluginManager {
     return resolved
   }
 
+  func runAction(
+    actionID: String,
+    plugin: InstalledPlugin,
+    video: PluginVideoItem? = nil,
+    params: [String: Any]? = nil
+  ) async throws -> PluginActionResult {
+    var payload: [String: Any] = [
+      "action": "runAction",
+      "actionID": actionID,
+      "filterID": selectedFilterID(for: plugin.id)
+    ]
+    if let video {
+      let videoData = try JSONEncoder().encode(video)
+      if let videoObj = try? JSONSerialization.jsonObject(with: videoData) {
+        payload["video"] = videoObj
+      }
+    }
+    if let params, !params.isEmpty {
+      payload["params"] = params
+    }
+    let outData = try await Self.runPlugin(plugin, payload: payload, timeout: 30)
+    let result = try JSONDecoder().decode(PluginActionResult.self, from: outData)
+    if let err = result.error, !err.isEmpty {
+      throw PluginError.pluginMessage(err)
+    }
+    if result.ok == false {
+      throw PluginError.pluginMessage(result.message ?? "操作未能完成")
+    }
+    return result
+  }
+
   private static func runPlugin(
     _ plugin: InstalledPlugin,
     payload: [String: Any],
@@ -361,11 +651,23 @@ final class PluginManager {
     let inputData = try JSONSerialization.data(withJSONObject: cleanPayload)
     let execURL = plugin.executableURL
     let dirURL = plugin.directoryURL
+    let dataDirURL = Self.pluginDataDirectory(for: plugin.id)
 
     return try await withTaskCancellationHandler {
       let process = Process()
       process.executableURL = execURL
       process.currentDirectoryURL = dirURL
+
+      var env = ProcessInfo.processInfo.environment
+      let currentPath = env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"
+      var pathParts = currentPath.split(separator: ":").map(String.init)
+      for extra in ["/opt/homebrew/bin", "/usr/local/bin"] where !pathParts.contains(extra) {
+        pathParts.append(extra)
+      }
+      env["PATH"] = pathParts.joined(separator: ":")
+      env["VEDIOSOUL_PLUGIN_DIR"] = dirURL.path
+      env["VEDIOSOUL_DATA_DIR"] = dataDirURL.path
+      process.environment = env
 
       let stdinPipe = Pipe()
       let stdoutPipe = Pipe()

@@ -2,11 +2,18 @@ import SwiftUI
 
 struct HomeView: View {
   @Environment(PlayerModel.self) private var model
-  @State private var isRecentExpanded: Bool = false
   @State private var isHeroHovered: Bool = false
+
+  private var allPlugins: [InstalledPlugin] {
+    model.pluginManager.plugins
+  }
 
   private var channelPlugins: [InstalledPlugin] {
     model.pluginManager.enabledChannelPlugins
+  }
+
+  private var isPluginsExpanded: Bool {
+    model.pluginManager.isHomePluginsExpanded
   }
 
   private var selectedPlugin: InstalledPlugin? {
@@ -20,8 +27,6 @@ struct HomeView: View {
   }
 
   var body: some View {
-    let recentItems = Array(model.history.filter(\.fileExists).prefix(6))
-
     ZStack {
       backdropLayer
 
@@ -35,14 +40,21 @@ struct HomeView: View {
         topBar
         Spacer(minLength: 16)
         if !channelPlugins.isEmpty {
-          bottomDockArea(recentItems: recentItems)
-        } else if !recentItems.isEmpty {
-          recentDrawer(items: recentItems)
+          bottomDockArea(showExpandToggle: !allPlugins.isEmpty)
+        } else if !allPlugins.isEmpty {
+          pluginsExpandButton
         }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+      if isPluginsExpanded {
+        allPluginsOverlay
+          .zIndex(8)
+          .transition(.move(edge: .bottom).combined(with: .opacity))
+      }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .animation(.spring(response: 0.34, dampingFraction: 0.86), value: isPluginsExpanded)
   }
 
   private var backdropLayer: some View {
@@ -123,6 +135,7 @@ struct HomeView: View {
             .contentShape(Rectangle())
           }
           .buttonStyle(.plain)
+          .pointerCursor()
           .onHover { hovering in
             withAnimation(.easeOut(duration: 0.16)) {
               isHeroHovered = hovering
@@ -181,7 +194,7 @@ struct HomeView: View {
     .shadow(color: Color(hex: 0x0A1518).opacity(0.36), radius: 12, y: 4)
   }
 
-  private func bottomDockArea(recentItems: [HistoryItem]) -> some View {
+  private func bottomDockArea(showExpandToggle: Bool) -> some View {
     let dockShape = RoundedRectangle(cornerRadius: 26, style: .continuous)
 
     return VStack(spacing: 0) {
@@ -233,77 +246,128 @@ struct HomeView: View {
       )
       .shadow(color: Color(hex: 0x0A1518).opacity(0.48), radius: 24, y: 10)
       .padding(.horizontal, 28)
-      .padding(.bottom, recentItems.isEmpty ? 26 : 12)
+      .padding(.bottom, showExpandToggle ? 12 : 26)
 
-      if !recentItems.isEmpty {
-        recentDrawer(items: recentItems)
+      if showExpandToggle {
+        pluginsExpandButton
       }
     }
   }
 
-  private func recentDrawer(items: [HistoryItem]) -> some View {
-    VStack(spacing: 0) {
-      Button {
-        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
-          isRecentExpanded.toggle()
-        }
-      } label: {
-        Image(systemName: isRecentExpanded ? "chevron.down" : "chevron.up")
-          .font(.system(size: 11, weight: .semibold))
-          .foregroundStyle(Theme.secondaryText)
-          .frame(width: 44, height: 22)
-          .peacockGlass(Capsule(style: .continuous))
-          .overlay(
-            Capsule(style: .continuous)
-              .stroke(Theme.surfaceBorder, lineWidth: 1)
-          )
+  private var pluginsExpandButton: some View {
+    Button {
+      withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+        model.pluginManager.isHomePluginsExpanded = true
       }
-      .buttonStyle(.plain)
-      .help(isRecentExpanded ? "收起最近播放" : "展开最近播放")
-      .padding(.bottom, isRecentExpanded ? 8 : 12)
+    } label: {
+      Image(systemName: "chevron.up")
+        .font(.system(size: 11, weight: .semibold))
+        .foregroundStyle(Theme.secondaryText)
+        .frame(width: 44, height: 22)
+        .peacockGlass(Capsule(style: .continuous))
+        .overlay(
+          Capsule(style: .continuous)
+            .stroke(Theme.surfaceBorder, lineWidth: 1)
+        )
+        .contentShape(Capsule(style: .continuous))
+    }
+    .buttonStyle(SnappyButtonStyle())
+    .pointerCursor()
+    .help("展开全部插件")
+    .padding(.bottom, 12)
+  }
 
-      if isRecentExpanded {
-        VStack(alignment: .leading, spacing: 10) {
-          HStack(alignment: .firstTextBaseline) {
-            Text("最近播放")
-              .font(.callout.weight(.semibold))
-              .foregroundStyle(Theme.primaryText)
-            Spacer()
-            Button {
-              model.toggleHistory()
-            } label: {
-              Text("查看全部")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(Theme.secondaryText)
-            }
-            .buttonStyle(.plain)
+  private var allPluginsOverlay: some View {
+    VStack(spacing: 0) {
+      VStack(spacing: 14) {
+        Button {
+          withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+            model.pluginManager.isHomePluginsExpanded = false
           }
+        } label: {
+          Image(systemName: "chevron.down")
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(Theme.secondaryText)
+            .frame(width: 48, height: 22)
+            .peacockGlass(Capsule(style: .continuous))
+            .overlay(
+              Capsule(style: .continuous)
+                .stroke(Theme.surfaceBorder, lineWidth: 1)
+            )
+            .contentShape(Capsule(style: .continuous))
+        }
+        .buttonStyle(SnappyButtonStyle())
+        .pointerCursor()
+        .help("收起全部插件 (Esc)")
 
-          ScrollView(.vertical, showsIndicators: true) {
-            LazyVGrid(
-              columns: [GridItem(.adaptive(minimum: 300, maximum: 520), spacing: 12)],
-              spacing: 10
-            ) {
-              ForEach(items) { item in
-                HomeHistoryCard(item: item) {
-                  model.playHistoryItem(item)
+        HStack(alignment: .center, spacing: 10) {
+          HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text("全部插件")
+              .font(.title3.weight(.semibold))
+              .foregroundStyle(Theme.silkBright)
+            Text("共 \(allPlugins.count) 个")
+              .font(.caption)
+              .foregroundStyle(Theme.mutedIcon)
+          }
+          Spacer()
+          MonochromeActionButton(title: "管理插件") {
+            model.pluginManager.isHomePluginsExpanded = false
+            model.togglePlugins()
+          }
+        }
+      }
+      .padding(.horizontal, 32)
+      .padding(.top, model.isFullscreen ? 14 : 34)
+      .padding(.bottom, 18)
+
+      ScrollView(.vertical, showsIndicators: true) {
+        LazyVGrid(
+          columns: [GridItem(.adaptive(minimum: 184, maximum: 230), spacing: 20)],
+          spacing: 22
+        ) {
+          ForEach(allPlugins) { plugin in
+            HomePluginGridTile(plugin: plugin) {
+              if plugin.isEnabled && plugin.manifest.capabilities.contains(.channel) {
+                model.pluginManager.isHomePluginsExpanded = false
+                model.pluginManager.openChannel(plugin.id)
+              } else if plugin.isEnabled && plugin.manifest.capabilities.contains(.urlOpener) {
+                model.pluginManager.isHomePluginsExpanded = false
+                model.presentPluginURLOpener()
+              } else if !plugin.isEnabled {
+                model.pluginManager.setEnabled(true, for: plugin.id)
+              }
+            }
+            .contextMenu {
+              if plugin.isEnabled && plugin.manifest.capabilities.contains(.channel) {
+                Button("进入") {
+                  model.pluginManager.isHomePluginsExpanded = false
+                  model.pluginManager.openChannel(plugin.id)
                 }
+                Button("刷新内容") {
+                  model.pluginManager.refresh(pluginID: plugin.id)
+                }
+                Divider()
+              }
+              Button(plugin.isEnabled ? "停用插件" : "启用插件") {
+                model.pluginManager.setEnabled(!plugin.isEnabled, for: plugin.id)
+              }
+              Button("移除插件", role: .destructive) {
+                model.pluginManager.removePlugin(id: plugin.id)
               }
             }
           }
-          .frame(maxHeight: 190)
         }
-        .padding(.horizontal, 28)
-        .padding(.top, 14)
-        .padding(.bottom, 18)
-        .peacockGlass(Rectangle())
-        .overlay(alignment: .top) {
-          Rectangle()
-            .fill(Theme.surfaceBorder)
-            .frame(height: 1)
-        }
-        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .padding(.horizontal, 32)
+        .padding(.bottom, 32)
       }
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background(Theme.peacockDeep.opacity(0.92))
+    .peacockGlass(Rectangle())
+    .overlay(alignment: .top) {
+      Rectangle()
+        .fill(Theme.surfaceBorder)
+        .frame(height: 1)
     }
   }
 }
@@ -374,6 +438,7 @@ private struct DockPluginTile: View {
         .contentShape(shape)
       }
       .buttonStyle(.plain)
+      .pointerCursor()
       .onHover { isHovered = $0 }
 
       Circle()
@@ -402,76 +467,108 @@ private struct DockUtilityButton: View {
           Capsule(style: .continuous)
             .fill(active ? Theme.activeBadgeBg : (isHovered ? Theme.pillBg : Color.clear))
         )
+        .contentShape(Capsule(style: .continuous))
     }
-    .buttonStyle(.plain)
+    .buttonStyle(SnappyButtonStyle())
+    .pointerCursor()
     .help(helpText)
     .onHover { isHovered = $0 }
   }
 }
 
-private struct HomeHistoryCard: View {
-  let item: HistoryItem
+private struct HomePluginGridTile: View {
+  let plugin: InstalledPlugin
   let action: () -> Void
 
   @State private var isHovered = false
 
   var body: some View {
+    let brand = plugin.manifest.effectiveBrand
+    let brandColor = Color(hex: brand.primaryHex)
+    let deepTint = Color(hex: brand.secondaryHex)
+    let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+
     Button(action: action) {
-      let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-      VStack(alignment: .leading, spacing: 7) {
-        HStack(spacing: 10) {
-          Image(systemName: item.isFinished ? "checkmark.circle" : "play.circle.fill")
-            .font(.system(size: 15))
-            .foregroundStyle(isHovered ? Theme.accent : Theme.secondaryText)
+      VStack(alignment: .leading, spacing: 8) {
+        ZStack {
+          LinearGradient(
+            colors: [
+              deepTint.opacity(plugin.isEnabled ? 0.92 : 0.45),
+              Color(hex: 0x1A2F35).opacity(plugin.isEnabled ? 1.0 : 0.6)
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+          )
 
-          VStack(alignment: .leading, spacing: 2) {
-            Text(item.displayName)
-              .font(.callout.weight(.medium))
-              .foregroundStyle(Theme.primaryText)
-              .lineLimit(1)
+          RadialGradient(
+            colors: [
+              brandColor.opacity(plugin.isEnabled ? (isHovered ? 0.34 : 0.18) : 0.08),
+              Color.clear
+            ],
+            center: .center,
+            startRadius: 8,
+            endRadius: 120
+          )
 
-            Text(subtitleText)
-              .font(.caption.monospacedDigit())
-              .foregroundStyle(Theme.secondaryText)
-              .lineLimit(1)
-          }
-          .frame(maxWidth: .infinity, alignment: .leading)
-        }
+          Text(brand.wordmark)
+            .font(.system(size: 34, weight: .black, design: .rounded))
+            .tracking(-0.8)
+            .lineLimit(1)
+            .minimumScaleFactor(0.42)
+            .padding(.horizontal, 16)
+            .foregroundStyle(brandColor.opacity(plugin.isEnabled ? 1.0 : 0.45))
+            .shadow(color: brandColor.opacity(plugin.isEnabled ? (isHovered ? 0.52 : 0.28) : 0.0), radius: isHovered ? 14 : 8, y: 2)
 
-        if item.progress > 0.01 && !item.isFinished {
-          GeometryReader { geo in
-            ZStack(alignment: .leading) {
-              Capsule()
-                .fill(Theme.sliderTrack)
-              Capsule()
-                .fill(Theme.sliderFill)
-                .frame(width: max(4, geo.size.width * item.progress))
+          if !plugin.isEnabled {
+            VStack {
+              HStack {
+                Spacer()
+                Text("已停用")
+                  .font(.caption2.weight(.medium))
+                  .foregroundStyle(Theme.secondaryText)
+                  .padding(.horizontal, 7)
+                  .padding(.vertical, 2.5)
+                  .background(Color(hex: 0x122327).opacity(0.82), in: Capsule())
+                  .padding(8)
+              }
+              Spacer()
             }
           }
-          .frame(height: 2.5)
         }
+        .frame(maxWidth: .infinity)
+        .frame(height: 110)
+        .clipShape(shape)
+        .overlay(
+          shape.stroke(
+            isHovered ? Theme.silkBright.opacity(0.75) : brandColor.opacity(plugin.isEnabled ? 0.32 : 0.16),
+            lineWidth: isHovered ? 1.6 : 1.0
+          )
+        )
+        .shadow(
+          color: isHovered ? brandColor.opacity(0.24) : Color(hex: 0x0A1518).opacity(0.32),
+          radius: isHovered ? 16 : 8,
+          y: isHovered ? 6 : 3
+        )
+        .scaleEffect(isHovered ? 1.025 : 1.0)
+        .offset(y: isHovered ? -2 : 0)
+        .animation(.spring(response: 0.24, dampingFraction: 0.80), value: isHovered)
+
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+          Text(plugin.manifest.name)
+            .font(.callout.weight(.medium))
+            .foregroundStyle(plugin.isEnabled ? Theme.primaryText : Theme.mutedIcon)
+            .lineLimit(1)
+          Spacer()
+          Text("v\(plugin.manifest.version)")
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(Theme.mutedIcon)
+        }
+        .padding(.horizontal, 2)
       }
-      .padding(.horizontal, 12)
-      .padding(.vertical, 10)
-      .background(
-        shape.fill(isHovered ? Theme.pillHoverBg : Theme.pillBg)
-      )
-      .overlay(
-        shape.stroke(isHovered ? Theme.currentRowBorder : Theme.surfaceBorder, lineWidth: 1)
-      )
-      .contentShape(shape)
+      .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
+    .pointerCursor()
     .onHover { isHovered = $0 }
-  }
-
-  private var subtitleText: String {
-    if item.isFinished {
-      return "已看完"
-    }
-    if item.duration > 0 {
-      return "续播 \(TimeFormat.string(from: item.lastPosition)) / \(TimeFormat.string(from: item.duration))"
-    }
-    return "上次观看至 \(TimeFormat.string(from: item.lastPosition))"
   }
 }

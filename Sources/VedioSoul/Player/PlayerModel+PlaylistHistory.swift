@@ -173,6 +173,16 @@ extension PlayerModel {
   }
 
   func recordCurrentFileInHistory(forceSave: Bool) {
+    if let pluginID = playbackOriginPluginID, let originVideo = playbackOriginVideo {
+      pluginManager.recordPluginPlayback(
+        pluginID: pluginID,
+        video: originVideo,
+        position: position,
+        duration: duration,
+        forceSave: forceSave
+      )
+      return
+    }
     guard let rawPath = currentFilePath, !rawPath.isEmpty else { return }
     let normalized = rawPath.contains("://")
       ? rawPath
@@ -227,11 +237,25 @@ extension PlayerModel {
     _ target: PluginResolvedPlayback,
     fallbackURL: String? = nil,
     fallbackTitle: String? = nil,
-    originPluginID: String? = nil
+    originPluginID: String? = nil,
+    originVideo: PluginVideoItem? = nil
   ) {
-    let rawStream = target.streamURL?.trimmingCharacters(in: .whitespacesAndNewlines)
-    let resolvedString = (rawStream?.isEmpty == false ? rawStream : nil) ?? fallbackURL
-    guard let resolvedString, let url = URL(string: resolvedString) else {
+    let url: URL?
+    if let localPath = target.localPath?.trimmingCharacters(in: .whitespacesAndNewlines),
+       !localPath.isEmpty {
+      url = URL(fileURLWithPath: localPath)
+    } else {
+      let rawStream = target.streamURL?.trimmingCharacters(in: .whitespacesAndNewlines)
+      let resolvedString = (rawStream?.isEmpty == false ? rawStream : nil) ?? fallbackURL
+      if let resolvedString {
+        url = resolvedString.hasPrefix("/")
+          ? URL(fileURLWithPath: resolvedString)
+          : URL(string: resolvedString)
+      } else {
+        url = nil
+      }
+    }
+    guard let url else {
       showOSD(icon: "exclamationmark.triangle", text: "插件未返回有效的播放地址")
       return
     }
@@ -242,17 +266,133 @@ extension PlayerModel {
       [url],
       preferredTitle: titleText,
       originPluginID: originPluginID,
+      originVideo: originVideo,
       referrer: target.referrer,
       userAgent: target.userAgent,
       proxy: target.proxy
     )
   }
 
-  func historyItem(for video: PluginVideoItem) -> HistoryItem? {
-    history.first { $0.path == video.canonicalURL }
+  func runPluginAction(
+    _ action: PluginAction,
+    plugin: InstalledPlugin,
+    video: PluginVideoItem? = nil,
+    params: [String: Any]? = nil,
+    skipConfirmation: Bool = false
+  ) {
+    if !skipConfirmation, let confirmation = action.confirmation {
+      pluginManager.pendingActionConfirmation = PendingPluginActionConfirmation(
+        plugin: plugin,
+        action: action,
+        video: video,
+        confirmation: confirmation
+      )
+      return
+    }
+
+    let actionKey = "\(plugin.id)::\(video?.id ?? "channel")::\(action.id)"
+    guard pluginManager.runningActionKey == nil else { return }
+    pluginManager.runningActionKey = actionKey
+
+    Task { @MainActor [weak self] in
+      defer { self?.pluginManager.runningActionKey = nil }
+      guard let self else { return }
+      do {
+        let result = try await self.pluginManager.runAction(
+          actionID: action.id,
+          plugin: plugin,
+          video: video,
+          params: params
+        )
+        if let revealPath = result.revealPath?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !revealPath.isEmpty {
+          var isDir: ObjCBool = false
+          let exists = FileManager.default.fileExists(atPath: revealPath, isDirectory: &isDir)
+          let targetURL = URL(fileURLWithPath: revealPath)
+          if exists && isDir.boolValue {
+            NSWorkspace.shared.open(targetURL)
+          } else if exists {
+            NSWorkspace.shared.activateFileViewerSelecting([targetURL])
+          }
+        }
+        if let message = result.message?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !message.isEmpty {
+          self.showOSD(icon: action.icon ?? "checkmark.circle", text: message)
+        }
+        if result.clearLocalHistory == true {
+          self.pluginManager.clearPluginHistory(for: plugin.id)
+        }
+        if result.refreshFeed == true {
+          self.pluginManager.refresh(pluginID: plugin.id)
+        }
+        if let videoToPlay = result.playVideo {
+          if let stageID = self.pluginManager.stageFilterID(for: plugin) {
+            self.pluginManager.selectFilter(stageID, for: plugin.id)
+          }
+          self.pluginManager.isStageHistoryExpanded = false
+          self.playPluginVideo(videoToPlay, from: plugin)
+        }
+      } catch {
+        self.showOSD(icon: "exclamationmark.triangle", text: error.localizedDescription)
+      }
+    }
+  }
+
+  func runPluginActionID(
+    _ actionID: String,
+    plugin: InstalledPlugin,
+    params: [String: Any]? = nil,
+    icon: String? = nil
+  ) {
+    let action = PluginAction(
+      id: actionID,
+      title: "",
+      icon: icon,
+      destructive: false,
+      confirmation: nil
+    )
+    runPluginAction(action, plugin: plugin, video: nil, params: params, skipConfirmation: true)
+  }
+
+  func pickDirectoryAndRunPluginAction(actionID: String, plugin: InstalledPlugin) {
+    let panel = NSOpenPanel()
+    panel.allowsMultipleSelection = false
+    panel.canChooseDirectories = true
+    panel.canChooseFiles = false
+    panel.canCreateDirectories = true
+    panel.prompt = "选择"
+    if panel.runModal() == .OK, let url = panel.url {
+      runPluginActionID(actionID, plugin: plugin, params: ["path": url.path], icon: "folder")
+    }
+  }
+
+  func playPluginHistoryItem(_ item: PluginHistoryItem, from plugin: InstalledPlugin) {
+    let video = pluginManager.feedState(for: plugin.id).videos.first(where: { $0.id == item.videoID })
+      ?? PluginVideoItem(
+        id: item.videoID,
+        title: item.title,
+        presenter: item.presenter,
+        duration: item.duration > 0 ? item.duration : nil,
+        thumbnailURL: item.thumbnailURL,
+        heroImageURL: item.thumbnailURL,
+        canonicalURL: item.canonicalURL,
+        summary: nil,
+        context: nil,
+        topics: nil,
+        badge: nil,
+        itemActions: nil
+      )
+    playPluginVideo(video, from: plugin)
   }
 
   func playPluginVideo(_ video: PluginVideoItem, from plugin: InstalledPlugin) {
+    pluginManager.closeChannelPanel()
+    if plugin.manifest.usesEmbeddedPlayer {
+      if let stageID = pluginManager.stageFilterID(for: plugin) {
+        pluginManager.selectFilter(stageID, for: plugin.id)
+      }
+      pluginManager.isStageHistoryExpanded = false
+    }
     pluginPlayTicket += 1
     let ticket = pluginPlayTicket
     pluginManager.resolvingVideoID = video.id
@@ -268,7 +408,8 @@ extension PlayerModel {
           resolved,
           fallbackURL: video.canonicalURL,
           fallbackTitle: video.title,
-          originPluginID: plugin.id
+          originPluginID: plugin.id,
+          originVideo: video
         )
       } catch {
         guard self.pluginPlayTicket == ticket else { return }
@@ -277,7 +418,8 @@ extension PlayerModel {
           self.open(
             [fallbackURL],
             preferredTitle: video.title,
-            originPluginID: plugin.id
+            originPluginID: plugin.id,
+            originVideo: video
           )
         } else {
           self.showOSD(icon: "exclamationmark.triangle", text: error.localizedDescription)

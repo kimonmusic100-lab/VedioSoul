@@ -3,6 +3,7 @@ import Cocoa
 final class AppDelegate: NSObject, NSApplicationDelegate {
   private var keyMonitor: Any?
   private var magnifyMonitor: Any?
+  private var scrollWheelMonitor: Any?
   private var pinchAccumulated: CGFloat = 0
   private var pinchTriggered: Bool = false
 
@@ -12,7 +13,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     installKeyMonitor()
     installMagnifyMonitor()
+    installScrollWheelMonitor()
     openCommandLineArguments()
+    if !PlayerModel.shared.hasMedia {
+      DispatchQueue.main.async {
+        PlayerModel.shared.ensureFixedLaunchWindowSize()
+      }
+    }
   }
 
   func application(_ sender: NSApplication, open urls: [URL]) {
@@ -33,6 +40,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     if let magnifyMonitor {
       NSEvent.removeMonitor(magnifyMonitor)
       self.magnifyMonitor = nil
+    }
+    if let scrollWheelMonitor {
+      NSEvent.removeMonitor(scrollWheelMonitor)
+      self.scrollWheelMonitor = nil
     }
     PlayerModel.shared.shutdown()
   }
@@ -97,16 +108,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
       let mods = event.modifierFlags.intersection([.command, .option, .control])
       if mods.isEmpty && event.keyCode == 53 {
+        if model.pluginManager.pendingActionConfirmation != nil {
+          model.pluginManager.pendingActionConfirmation = nil
+          return nil
+        }
         if let window = NSApp.keyWindow, window.styleMask.contains(.fullScreen) {
           window.toggleFullScreen(nil)
+          return nil
+        }
+        if (!model.hasMedia || model.isPlayingInEmbeddedPluginStage) && model.pluginManager.activeChannelPanel != .none {
+          model.pluginManager.closeChannelPanel()
+          return nil
+        }
+        if model.isPlayingInEmbeddedPluginStage && model.pluginManager.isStageHistoryExpanded {
+          model.pluginManager.isStageHistoryExpanded = false
+          return nil
+        }
+        if !model.hasMedia && model.pluginManager.activeChannelPluginID == nil && model.pluginManager.isHomePluginsExpanded {
+          model.pluginManager.isHomePluginsExpanded = false
           return nil
         }
         if model.activePanel != .none {
           model.closeSidePanel()
           return nil
         }
-        if !model.hasMedia && model.pluginManager.activeChannelPluginID != nil {
-          model.pluginManager.returnHome()
+        if (!model.hasMedia || model.isPlayingInEmbeddedPluginStage) && model.pluginManager.activeChannelPluginID != nil {
+          model.leaveChannelToHome()
           return nil
         }
       }
@@ -150,6 +177,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.pinchTriggered = false
       }
       return event
+    }
+  }
+
+  private func installScrollWheelMonitor() {
+    scrollWheelMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+      let model = PlayerModel.shared
+      if event.phase == .ended || event.phase == .cancelled {
+        model.endZoomScrollGesture()
+      }
+
+      guard model.hasMedia,
+            !model.isHoveringSidePanel,
+            !model.isPluginURLModalPresented,
+            event.modifierFlags.contains(.command) else {
+        return event
+      }
+
+      if !event.momentumPhase.isEmpty {
+        return nil
+      }
+
+      if event.phase == .began {
+        model.endZoomScrollGesture()
+      }
+
+      let dy = event.isDirectionInvertedFromDevice ? -event.scrollingDeltaY : event.scrollingDeltaY
+      if abs(dy) > 0.01 {
+        model.handleZoomScroll(
+          delta: dy,
+          isPrecise: event.hasPreciseScrollingDeltas,
+          isGestureBegan: event.phase == .began
+        )
+      }
+      return nil
     }
   }
 }

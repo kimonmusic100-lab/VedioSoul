@@ -1,4 +1,4 @@
-# VedioSoul v0.1.0
+# VedioSoul v0.1.1
 
 基于 SwiftUI、AppKit 与精简版 `libmpv` 的极致轻量原生 macOS 本地视频播放器（最低支持 macOS 14，arm64）。软件核心完全纯净中立，不含任何内置视频网站、网页解析器或网络下载器；所有扩展能力均通过可选本地插件由用户自行决定是否导入。
 
@@ -26,7 +26,8 @@
 ## 主要特性
 
 - **极简纯净本地播放**：孔雀墨青 × 旧绢米 液态玻璃主题、自动隐藏标题栏与控制栏、全屏自动隐藏鼠标光标、丝滑全屏与双指/鼠标手势及快捷键自定义。
-- **开放本地插件架构**：默认仅呈现纯净本地播放器界面（拖放文件或点击打开）；支持在「设置 → 插件」导入包含 `manifest.json` 的本地插件目录，按需扩展 `channel`（首页 Dock 频道卡片 + 分类浏览）或 `urlOpener`（链接解析入口）能力，随时一键启用、停用或移除。
+- **固定默认窗口与画面控制**：默认窗口尺寸 `1080×680`（启动、退出全屏与结束播放自动恢复居中）；支持顺时针 90° 旋转（`⌘R`）、`Command + 滚轮 / 双指上下` 画面缩放（到达 100% 自动停顿吸附）及 `Command + 鼠标左键拖动 / 三指移动` 画面平移。
+- **开放本地插件架构**：默认仅呈现纯净本地播放器界面（拖放文件、点击打开，或从首页底部展开已安装插件平铺面板）；支持在「设置 → 插件」导入包含 `manifest.json` 的本地插件目录，按需扩展 `channel`（首页 Dock 频道入口与分类/沉浸式舞台浏览）或 `urlOpener`（链接解析入口）能力，随时一键启用、停用或移除。
 - **极致体积精简**：采用自编译纯播放精简版 `libmpv` + `FFmpeg` 内核（仅 7 个必需动态库，启用 Apple VideoToolbox / AudioToolbox 硬件加速），离线安装包控制在 **10 MB 以内**。
 - **播放列表与记录管理**：同目录剧集自动入列、断点续播、播放历史搜索与章节导航。
 - **音轨与双语字幕**：支持音轨/字幕延迟与样式微调、外挂字幕匹配、中英双语紧凑叠显与 macOS 系统字体无乱码渲染。
@@ -51,17 +52,33 @@
     "secondaryHex": "#1F363C"
   },
   "filters": [
-    { "id": "default", "title": "全部" }
+    { "id": "default", "title": "全部", "mode": "stage" },
+    { "id": "saved", "title": "已保存", "mode": "list" }
+  ],
+  "embeddedPlayer": true,
+  "layout": "list",
+  "listSectionTitle": "历史视频",
+  "channelActions": [
+    { "id": "refresh_state", "title": "同步", "icon": "arrow.triangle.2.circlepath" }
+  ],
+  "statusAction": { "id": "toggle_status", "title": "状态切换", "icon": "circle.fill" },
+  "refreshAction": { "id": "refresh_current", "title": "刷新", "icon": "arrow.clockwise" },
+  "clearAction": { "id": "clear_history", "title": "清空记录", "icon": "trash", "destructive": true },
+  "folderAction": { "id": "open_folder", "title": "打开目录", "icon": "folder" },
+  "itemActions": [
+    { "id": "reveal_item", "title": "在 Finder 显示", "icon": "folder" }
   ],
   "urlPlaceholder": "输入需要由插件解析的链接…"
 }
 ```
 
-VedioSoul 通过标准输入向 `executable` 传入单行 JSON，并从标准输出读取 JSON 响应：
+VedioSoul 通过标准输入向 `executable` 传入单行 JSON，并从标准输出读取 JSON 响应（环境变量 `VEDIOSOUL_PLUGIN_DIR` 指向插件目录，`VEDIOSOUL_DATA_DIR` 指向持久化数据目录）：
 
-- **`listVideos`**（`channel` 能力）：请求 `{"action":"listVideos","filterID":"...","cursor":"..."}`，返回 `{"videos":[{"id","title","presenter","duration","thumbnailURL","heroImageURL","canonicalURL","summary","context","topics"}],"nextCursor","hasNextPage","totalCount"}`
-- **`resolvePlayback`**（`channel` 能力）：请求 `{"action":"resolvePlayback","video":{...}}`，返回 `{"streamURL","title","referrer","userAgent","proxy"}`
-- **`resolveURL`**（`urlOpener` 能力）：请求 `{"action":"resolveURL","url":"..."}`，返回 `{"streamURL","title","referrer","userAgent","proxy"}`
+- **`listVideos`**（`channel` 能力）：请求 `{"action":"listVideos","filterID":"...","cursor":"..."}`，返回 `{"videos":[{"id","title","presenter","duration","thumbnailURL","heroImageURL","canonicalURL","summary","context","topics","badge","itemActions"}],"nextCursor","hasNextPage","totalCount","statusText","statusActive","statusAction","channelActions","settings","settingsActions","pollInterval"}`
+  - **v0.1.1 扩展**：支持 `embeddedPlayer` 沉浸式播放舞台、`filters[].mode`（`"stage"` / `"list"`）、`layout`（`"grid"` / `"list"`）、顶部 `statusAction` / `refreshAction`、工具栏 `clearAction` / `folderAction`、插件独立播放历史及独立设置面板（`settings` / `settingsActions`）。
+- **`resolvePlayback`**（`channel` 能力）：请求 `{"action":"resolvePlayback","video":{...}}`，返回 `{"streamURL","localPath","title","referrer","userAgent","proxy"}`
+- **`resolveURL`**（`urlOpener` 能力）：请求 `{"action":"resolveURL","url":"..."}`，返回 `{"streamURL","localPath","title","referrer","userAgent","proxy"}`
+- **`runAction`**（可选通用动作）：请求 `{"action":"runAction","actionID":"...","filterID":"...","video":{...},"params":{...}}`，返回 `{"ok","message","refreshFeed","revealPath","playVideo","clearLocalHistory","error"}`（动作可附带 `confirmation` 声明确认弹窗与可选项）。
 
 ## 构建与安装
 

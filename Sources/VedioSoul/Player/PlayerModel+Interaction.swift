@@ -6,6 +6,10 @@ extension PlayerModel {
   // MARK: - Side Panels
 
   func togglePlaylist() {
+    if !hasMedia && pluginManager.activeChannelPluginID != nil {
+      pluginManager.toggleChannelPanel(.history)
+      return
+    }
     activePanel = (activePanel == .playlist) ? .none : .playlist
     showControlsTemporarily()
   }
@@ -31,10 +35,18 @@ extension PlayerModel {
   }
 
   func toggleHistory() {
+    if !hasMedia && pluginManager.activeChannelPluginID != nil {
+      pluginManager.toggleChannelPanel(.history)
+      return
+    }
     openPlaylistTab(.history)
   }
 
   func toggleSettings() {
+    if !hasMedia && pluginManager.activeChannelPluginID != nil {
+      pluginManager.toggleChannelPanel(.settings)
+      return
+    }
     activePanel = (activePanel == .settings) ? .none : .settings
     showControlsTemporarily()
   }
@@ -62,7 +74,8 @@ extension PlayerModel {
   }
 
   func fitWindowToVideoAspect(animated: Bool = true) {
-    guard videoDisplayWidth > 0,
+    guard !isPlayingInEmbeddedPluginStage,
+          videoDisplayWidth > 0,
           videoDisplayHeight > 0,
           let window = videoView.window ?? NSApp.keyWindow,
           !window.styleMask.contains(.fullScreen),
@@ -122,6 +135,197 @@ extension PlayerModel {
     if newFrame.minY < visibleFrame.minY { newFrame.origin.y = visibleFrame.minY }
 
     window.setFrame(newFrame, display: true, animate: animated)
+  }
+
+  func applyDefaultWindowSize(animated: Bool = false, center: Bool = true) {
+    guard let window = videoView.window ?? NSApp.windows.first(where: { $0.isVisible }) ?? NSApp.keyWindow,
+          !window.styleMask.contains(.fullScreen),
+          !isInFullscreenTransition else {
+      return
+    }
+
+    window.isRestorable = false
+    window.setFrameAutosaveName("")
+    window.minSize = NSSize(width: 640, height: 420)
+    window.resizeIncrements = NSSize(width: 1, height: 1)
+
+    let visibleFrame = (window.screen ?? NSScreen.main)?.visibleFrame
+      ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+    let currentContent = window.contentView?.bounds ?? window.contentLayoutRect
+    let chromeHeight = max(0, window.frame.height - currentContent.height)
+
+    let maxW = max(640, visibleFrame.width * 0.9)
+    let maxH = max(420, (visibleFrame.height - chromeHeight) * 0.9)
+    let clampedSize = NSSize(
+      width: min(Self.defaultWindowSize.width, maxW).rounded(),
+      height: min(Self.defaultWindowSize.height, maxH).rounded()
+    )
+
+    var newFrame = window.frameRect(forContentRect: NSRect(origin: .zero, size: clampedSize))
+    if center {
+      newFrame.origin.x = (visibleFrame.midX - newFrame.width / 2).rounded()
+      newFrame.origin.y = (visibleFrame.midY - newFrame.height / 2).rounded()
+    } else {
+      let oldFrame = window.frame
+      newFrame.origin.x = (oldFrame.midX - newFrame.width / 2).rounded()
+      newFrame.origin.y = (oldFrame.midY - newFrame.height / 2).rounded()
+    }
+
+    if newFrame.maxX > visibleFrame.maxX { newFrame.origin.x = visibleFrame.maxX - newFrame.width }
+    if newFrame.minX < visibleFrame.minX { newFrame.origin.x = visibleFrame.minX }
+    if newFrame.maxY > visibleFrame.maxY { newFrame.origin.y = visibleFrame.maxY - newFrame.height }
+    if newFrame.minY < visibleFrame.minY { newFrame.origin.y = visibleFrame.minY }
+
+    window.setFrame(newFrame, display: true, animate: animated)
+  }
+
+  func ensureFixedLaunchWindowSize() {
+    guard !didApplyLaunchWindowSize,
+          !hasMedia,
+          !isFullscreen,
+          let window = videoView.window ?? NSApp.windows.first(where: { $0.isVisible }) ?? NSApp.keyWindow else {
+      return
+    }
+    didApplyLaunchWindowSize = true
+    applyDefaultWindowSize(animated: false, center: true)
+
+    // Re-check once after SwiftUI's initial layout/restoration pass settles.
+    DispatchQueue.main.async { [weak self, weak window] in
+      guard let self, let window, !self.hasMedia, !self.isFullscreen else { return }
+      let content = window.contentView?.bounds.size ?? window.contentLayoutRect.size
+      if abs(content.width - Self.defaultWindowSize.width) > 2 ||
+         abs(content.height - Self.defaultWindowSize.height) > 2 {
+        self.applyDefaultWindowSize(animated: false, center: true)
+      }
+    }
+  }
+
+  // MARK: - Video Rotation
+
+  func rotateVideoClockwise() {
+    videoRotation = (videoRotation + 90) % 360
+    mpv.setInt("video-rotate", Int64(videoRotation))
+    showOSD(
+      icon: "rotate.right",
+      text: videoRotation == 0 ? "画面已恢复" : "旋转 \(videoRotation)°"
+    )
+    showControlsTemporarily()
+  }
+
+  func resetVideoRotation() {
+    videoRotation = 0
+    mpv.setInt("video-rotate", 0)
+  }
+
+  // MARK: - Video Zoom
+
+  func endZoomScrollGesture() {
+    zoomLockedAtOriginal = false
+  }
+
+  func handleZoomScroll(delta: CGFloat, isPrecise: Bool, isGestureBegan: Bool = false) {
+    guard hasMedia else { return }
+    let now = ProcessInfo.processInfo.systemUptime
+
+    if isGestureBegan {
+      zoomLockedAtOriginal = false
+    } else if zoomLockedAtOriginal {
+      let zoomUnlockInterval: TimeInterval = 0.38
+      if now - zoomLockLastEventTime < zoomUnlockInterval {
+        zoomLockLastEventTime = now
+        return
+      }
+      zoomLockedAtOriginal = false
+    }
+
+    let step: Double
+    if isPrecise {
+      step = Double(delta) * 0.0045
+    } else {
+      let clampedNotch = max(-3.0, min(3.0, Double(delta)))
+      step = clampedNotch * 0.08
+    }
+    guard abs(step) > 0.0001 else { return }
+
+    let oldZoom = videoZoom
+    var next = min(max(oldZoom + step, -1.0), 2.0)
+
+    let crossedOrReachedZero = (oldZoom < 0 && next >= 0) || (oldZoom > 0 && next <= 0)
+    let snappedToZero = oldZoom != 0 && abs(next) < 0.015 && abs(next) < abs(oldZoom)
+    if crossedOrReachedZero || snappedToZero {
+      next = 0
+      zoomLockedAtOriginal = true
+      zoomLockLastEventTime = now
+      NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+    }
+
+    videoZoom = next
+    mpv.setDouble("video-zoom", next)
+
+    let icon = abs(next) < 0.001
+      ? "viewfinder"
+      : (step >= 0 ? "plus.magnifyingglass" : "minus.magnifyingglass")
+    showOSD(icon: icon, text: "\(videoZoomPercent)%")
+  }
+
+  func resetVideoZoom(showFeedback: Bool = true) {
+    let hadZoom = abs(videoZoom) > 0.005
+    let hadPan = abs(videoPanX) > 0.005 || abs(videoPanY) > 0.005
+    zoomLockedAtOriginal = false
+    videoZoom = 0
+    videoPanX = 0
+    videoPanY = 0
+    mpv.setDouble("video-zoom", 0)
+    mpv.setDouble("video-pan-x", 0)
+    mpv.setDouble("video-pan-y", 0)
+    if showFeedback {
+      if hadZoom {
+        showOSD(icon: "viewfinder", text: "100%")
+      } else if hadPan {
+        showOSD(icon: "viewfinder", text: "画面已居中")
+      } else {
+        showOSD(icon: "viewfinder", text: "100%")
+      }
+      showControlsTemporarily()
+    }
+  }
+
+  func resetVideoPan() {
+    videoPanX = 0
+    videoPanY = 0
+    mpv.setDouble("video-pan-x", 0)
+    mpv.setDouble("video-pan-y", 0)
+  }
+
+  func handlePanVideo(dx: CGFloat, dy: CGFloat) {
+    guard hasMedia else { return }
+    let viewW = max(Double(videoView.bounds.width), 320)
+    let viewH = max(Double(videoView.bounds.height), 240)
+
+    let rotated = (videoRotation == 90 || videoRotation == 270)
+    let rawW = Double(rotated ? videoDisplayHeight : videoDisplayWidth)
+    let rawH = Double(rotated ? videoDisplayWidth : videoDisplayHeight)
+
+    let baseW: Double
+    let baseH: Double
+    if rawW > 0 && rawH > 0 {
+      let fitScale = min(viewW / rawW, viewH / rawH)
+      baseW = rawW * fitScale
+      baseH = rawH * fitScale
+    } else {
+      baseW = viewW
+      baseH = viewH
+    }
+
+    let scale = pow(2.0, videoZoom)
+    let scaledW = max(baseW * scale, 120)
+    let scaledH = max(baseH * scale, 120)
+
+    // AppKit +dy is up; libmpv +video-pan-y shifts image down.
+    videoPanX = min(max(videoPanX + Double(dx) / scaledW, -1.5), 1.5)
+    videoPanY = min(max(videoPanY - Double(dy) / scaledH, -1.5), 1.5)
+    mpv.setDouble("video-pan-x", videoPanX)
+    mpv.setDouble("video-pan-y", videoPanY)
   }
 
   // MARK: - Pointer, Gestures & Auto-Hide
@@ -411,6 +615,7 @@ extension PlayerModel {
     case .togglePlaylist: togglePlaylist()
     case .toggleTracks: toggleTracks()
     case .toggleHistory: toggleHistory()
+    case .rotateVideoClockwise: if hasMedia { rotateVideoClockwise() }
     case .rawMPV(let cmd):
       let args = cmd.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
       if !args.isEmpty { mpv.command(args) }

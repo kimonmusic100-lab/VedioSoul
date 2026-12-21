@@ -5,6 +5,11 @@ enum PluginCapability: String, Codable, Hashable, Sendable {
   case channel
 }
 
+enum PluginFeedLayout: String, Codable, Equatable, Sendable {
+  case grid
+  case list
+}
+
 struct PluginBrand: Equatable, Sendable {
   let displayName: String
   let wordmark: String
@@ -51,6 +56,43 @@ extension PluginBrand: Codable {
 struct PluginFilter: Identifiable, Hashable, Codable, Sendable {
   let id: String
   let title: String
+  let mode: String?
+
+  init(id: String, title: String, mode: String? = nil) {
+    self.id = id
+    self.title = title
+    self.mode = mode
+  }
+}
+
+struct PluginActionConfirmation: Hashable, Codable, Sendable {
+  let title: String
+  let message: String?
+  let confirmTitle: String?
+  let checkboxTitle: String?
+  let checkboxDefault: Bool?
+  let checkboxDisabled: Bool?
+  let checkboxParamKey: String?
+}
+
+struct PluginAction: Identifiable, Hashable, Codable, Sendable {
+  let id: String
+  let title: String
+  let icon: String?
+  let destructive: Bool?
+  let confirmation: PluginActionConfirmation?
+}
+
+struct PluginSettingField: Identifiable, Hashable, Codable, Sendable {
+  let id: String
+  let title: String
+  let kind: String
+  let boolValue: Bool?
+  let stringValue: String?
+  let actionID: String?
+  let secondaryActionID: String?
+  let buttonTitle: String?
+  let secondaryButtonTitle: String?
 }
 
 struct PluginManifest: Codable, Equatable, Sendable {
@@ -63,6 +105,15 @@ struct PluginManifest: Codable, Equatable, Sendable {
   let brand: PluginBrand?
   let filters: [PluginFilter]?
   let urlPlaceholder: String?
+  let channelActions: [PluginAction]?
+  let statusAction: PluginAction?
+  let itemActions: [PluginAction]?
+  let folderAction: PluginAction?
+  let refreshAction: PluginAction?
+  let clearAction: PluginAction?
+  let embeddedPlayer: Bool?
+  let layout: PluginFeedLayout?
+  let listSectionTitle: String?
 
   var effectiveBrand: PluginBrand {
     brand ?? PluginBrand(
@@ -76,6 +127,19 @@ struct PluginManifest: Codable, Equatable, Sendable {
   var effectiveFilters: [PluginFilter] {
     if let filters, !filters.isEmpty { return filters }
     return [PluginFilter(id: "default", title: "全部")]
+  }
+
+  var usesEmbeddedPlayer: Bool {
+    embeddedPlayer == true
+  }
+
+  var effectiveLayout: PluginFeedLayout {
+    layout ?? .grid
+  }
+
+  var effectiveListSectionTitle: String {
+    let trimmed = listSectionTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    return trimmed.isEmpty ? "更多视频" : trimmed
   }
 }
 
@@ -99,6 +163,8 @@ struct PluginVideoItem: Identifiable, Codable, Equatable, Sendable {
   let summary: String?
   let context: String?
   let topics: [String]?
+  let badge: String?
+  let itemActions: [PluginAction]?
 
   var parsedThumbnailURL: URL? { thumbnailURL.flatMap(URL.init(string:)) }
   var parsedHeroImageURL: URL? { heroImageURL.flatMap(URL.init(string:)) ?? parsedThumbnailURL }
@@ -113,15 +179,62 @@ struct PluginFeedPage: Codable, Sendable {
   let nextCursor: String?
   let hasNextPage: Bool?
   let totalCount: Int?
+  let statusText: String?
+  let statusActive: Bool?
+  let statusAction: PluginAction?
+  let channelActions: [PluginAction]?
+  let folderAction: PluginAction?
+  let refreshAction: PluginAction?
+  let clearAction: PluginAction?
+  let settings: [PluginSettingField]?
+  let settingsActions: [PluginAction]?
+  let pollInterval: Double?
   let error: String?
+}
+
+struct PluginHistoryItem: Identifiable, Codable, Equatable, Sendable {
+  let videoID: String
+  let canonicalURL: String
+  var title: String
+  var presenter: String?
+  var thumbnailURL: String?
+  var lastPosition: Double
+  var duration: Double
+  var lastPlayedAt: Date
+
+  var id: String { videoID }
+
+  var progress: Double {
+    guard duration > 0 else { return 0 }
+    return min(max(lastPosition / duration, 0), 1)
+  }
+
+  var isFinished: Bool {
+    duration > 15 && (lastPosition >= duration - 5 || progress >= 0.96)
+  }
+
+  var parsedThumbnailURL: URL? {
+    thumbnailURL.flatMap(URL.init(string:))
+  }
 }
 
 struct PluginResolvedPlayback: Codable, Sendable {
   let streamURL: String?
+  let localPath: String?
   let title: String?
   let referrer: String?
   let userAgent: String?
   let proxy: String?
+  let error: String?
+}
+
+struct PluginActionResult: Codable, Sendable {
+  let ok: Bool?
+  let message: String?
+  let refreshFeed: Bool?
+  let revealPath: String?
+  let playVideo: PluginVideoItem?
+  let clearLocalHistory: Bool?
   let error: String?
 }
 

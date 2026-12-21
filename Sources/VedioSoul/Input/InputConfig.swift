@@ -23,6 +23,7 @@ enum InputAction: Codable, Equatable, Hashable {
   case togglePlaylist
   case toggleTracks
   case toggleHistory
+  case rotateVideoClockwise
   case rawMPV(String)
 
   var displayName: String {
@@ -49,6 +50,7 @@ enum InputAction: Codable, Equatable, Hashable {
     case .togglePlaylist: return "播放列表面板"
     case .toggleTracks: return "轨道与字幕面板"
     case .toggleHistory: return "播放历史面板"
+    case .rotateVideoClockwise: return "顺时针旋转 90°"
     case .rawMPV(let cmd): return "mpv: \(cmd)"
     }
   }
@@ -77,6 +79,7 @@ enum InputAction: Codable, Equatable, Hashable {
     case .togglePlaylist: return "script-message toggle-playlist"
     case .toggleTracks: return "script-message toggle-tracks"
     case .toggleHistory: return "script-message toggle-history"
+    case .rotateVideoClockwise: return "script-message rotate-cw"
     case .rawMPV(let cmd): return cmd
     }
   }
@@ -106,7 +109,8 @@ enum InputAction: Codable, Equatable, Hashable {
       .cycleSubtitleTrack,
       .togglePlaylist,
       .toggleTracks,
-      .toggleHistory
+      .toggleHistory,
+      .rotateVideoClockwise
     ]
   }
 
@@ -155,6 +159,7 @@ enum InputAction: Codable, Equatable, Hashable {
     case ("script-message", "toggle-playlist", _): return .togglePlaylist
     case ("script-message", "toggle-tracks", _): return .toggleTracks
     case ("script-message", "toggle-history", _): return .toggleHistory
+    case ("script-message", "rotate-cw", _): return .rotateVideoClockwise
     default:
       return .rawMPV(trimmed)
     }

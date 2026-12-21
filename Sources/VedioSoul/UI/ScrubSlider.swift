@@ -89,10 +89,11 @@ struct ScrubSlider: View {
           }
       )
     }
-    .frame(height: 20)
+    .frame(height: 24)
     .onHover { hovering in
       isHovering = hovering
     }
+    .pointerCursor(!disabled)
     .opacity(disabled ? 0.35 : 1)
   }
 

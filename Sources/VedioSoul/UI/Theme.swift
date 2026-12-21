@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 enum Theme {
@@ -191,6 +192,74 @@ extension View {
       }
     )
   }
+
+  func pointerCursor(_ enabled: Bool = true) -> some View {
+    modifier(PointerCursorModifier(enabled: enabled))
+  }
+}
+
+@MainActor
+private enum PointerCursorRegistry {
+  private static var hoverCount: Int = 0
+
+  static func push() {
+    hoverCount += 1
+    if hoverCount == 1 {
+      NSCursor.pointingHand.set()
+    }
+  }
+
+  static func pop() {
+    guard hoverCount > 0 else { return }
+    hoverCount -= 1
+    if hoverCount == 0 {
+      NSCursor.arrow.set()
+    }
+  }
+}
+
+private struct PointerCursorModifier: ViewModifier {
+  let enabled: Bool
+  @State private var isHovering = false
+  @State private var isPushed = false
+
+  func body(content: Content) -> some View {
+    if #available(macOS 15.0, *) {
+      content.pointerStyle(enabled ? .link : .default)
+    } else {
+      content
+        .onHover { hovering in
+          isHovering = hovering
+          syncCursor()
+        }
+        .onChange(of: enabled) { _, _ in
+          syncCursor()
+        }
+        .onDisappear {
+          isHovering = false
+          syncCursor()
+        }
+    }
+  }
+
+  private func syncCursor() {
+    let shouldPush = enabled && isHovering
+    if shouldPush && !isPushed {
+      isPushed = true
+      PointerCursorRegistry.push()
+    } else if !shouldPush && isPushed {
+      isPushed = false
+      PointerCursorRegistry.pop()
+    }
+  }
+}
+
+struct SnappyButtonStyle: ButtonStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .scaleEffect(configuration.isPressed ? 0.93 : 1.0)
+      .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
+  }
 }
 
 struct MonochromeTabPill: View {
@@ -198,23 +267,31 @@ struct MonochromeTabPill: View {
   let active: Bool
   let action: () -> Void
 
+  @State private var isHovered = false
+
   var body: some View {
+    let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
     Button(action: action) {
       Text(title)
         .font(.caption.weight(active ? .semibold : .regular))
-        .foregroundStyle(active ? Theme.accent : Theme.secondaryText)
+        .foregroundStyle(active ? Theme.accent : (isHovered ? Theme.primaryText : Theme.secondaryText))
         .frame(maxWidth: .infinity)
         .padding(.vertical, 6)
         .background(
-          RoundedRectangle(cornerRadius: 7, style: .continuous)
-            .fill(active ? Theme.activeBadgeBg : Theme.pillBg)
+          shape
+            .fill(active ? Theme.activeBadgeBg : (isHovered ? Theme.pillHoverBg : Theme.pillBg))
             .overlay(
-              RoundedRectangle(cornerRadius: 7, style: .continuous)
+              shape
                 .stroke(active ? Theme.currentRowBorder : Color.clear, lineWidth: 1)
             )
         )
+        .contentShape(shape)
+        .brightness(active && isHovered ? 0.05 : 0)
+        .animation(.easeOut(duration: 0.12), value: isHovered)
     }
-    .buttonStyle(.plain)
+    .buttonStyle(SnappyButtonStyle())
+    .onHover { isHovered = $0 }
+    .pointerCursor()
   }
 }
 
@@ -223,23 +300,31 @@ struct MonochromeChoicePill: View {
   let selected: Bool
   let action: () -> Void
 
+  @State private var isHovered = false
+
   var body: some View {
+    let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
     Button(action: action) {
       Text(title)
         .font(.caption2.weight(selected ? .semibold : .regular))
-        .foregroundStyle(selected ? Theme.accent : Theme.secondaryText)
+        .foregroundStyle(selected ? Theme.accent : (isHovered ? Theme.primaryText : Theme.secondaryText))
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .background(
-          RoundedRectangle(cornerRadius: 5, style: .continuous)
-            .fill(selected ? Theme.activeBadgeBg : Theme.pillBg)
+          shape
+            .fill(selected ? Theme.activeBadgeBg : (isHovered ? Theme.pillHoverBg : Theme.pillBg))
             .overlay(
-              RoundedRectangle(cornerRadius: 5, style: .continuous)
+              shape
                 .stroke(selected ? Theme.currentRowBorder : Color.clear, lineWidth: 1)
             )
         )
+        .contentShape(shape)
+        .brightness(selected && isHovered ? 0.05 : 0)
+        .animation(.easeOut(duration: 0.12), value: isHovered)
     }
-    .buttonStyle(.plain)
+    .buttonStyle(SnappyButtonStyle())
+    .onHover { isHovered = $0 }
+    .pointerCursor()
   }
 }
 
@@ -247,22 +332,29 @@ struct MonochromeActionButton: View {
   let title: String
   let action: () -> Void
 
+  @State private var isHovered = false
+
   var body: some View {
+    let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
     Button(action: action) {
       Text(title)
         .font(.caption)
-        .foregroundStyle(Theme.primaryText)
+        .foregroundStyle(isHovered ? Theme.accent : Theme.primaryText)
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
         .background(
-          RoundedRectangle(cornerRadius: 6, style: .continuous)
-            .fill(Theme.pillBg)
+          shape
+            .fill(isHovered ? Theme.pillHoverBg : Theme.pillBg)
             .overlay(
-              RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .stroke(Theme.surfaceBorder.opacity(0.6), lineWidth: 1)
+              shape
+                .stroke(isHovered ? Theme.currentRowBorder : Theme.surfaceBorder.opacity(0.6), lineWidth: 1)
             )
         )
+        .contentShape(shape)
+        .animation(.easeOut(duration: 0.12), value: isHovered)
     }
-    .buttonStyle(.plain)
+    .buttonStyle(SnappyButtonStyle())
+    .onHover { isHovered = $0 }
+    .pointerCursor()
   }
 }
