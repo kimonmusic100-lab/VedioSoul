@@ -263,8 +263,8 @@ func renderIcon(pixelSize: Int) -> Data? {
     }
 
     // Hero Dual-Prism Play Mark (matching VedioSoulLogoMark)
-    let prismWidth: CGFloat = 340
-    let prismHeight: CGFloat = 366
+    let prismWidth: CGFloat = 448
+    let prismHeight: CGFloat = 482
     let localPrismRect = CGRect(
       x: -prismWidth / 2,
       y: -prismHeight / 2,
@@ -275,12 +275,12 @@ func renderIcon(pixelSize: Int) -> Data? {
 
     // Back prism (cool blue -> cyan, tilted 7 deg counter-clockwise in y-up Quartz)
     cg.saveGState()
-    cg.translateBy(x: 512 - 42, y: 512 + 18)
+    cg.translateBy(x: 512 - 56, y: 512 + 22)
     cg.rotate(by: 7.0 * .pi / 180.0)
     cg.saveGState()
     cg.setShadow(
       offset: CGSize(width: 0, height: -4),
-      blur: 28,
+      blur: 34,
       color: makeCGColor(0x4C8DF6, alpha: 0.40)
     )
     cg.addPath(localPrismPath)
@@ -306,7 +306,7 @@ func renderIcon(pixelSize: Int) -> Data? {
 
     // Front intersecting prism (sky -> iris -> coral) + specular rim
     cg.saveGState()
-    cg.translateBy(x: 512 + 36, y: 512 - 16)
+    cg.translateBy(x: 512 + 48, y: 512 - 20)
 
     cg.saveGState()
     cg.addPath(localPrismPath)
@@ -331,7 +331,7 @@ func renderIcon(pixelSize: Int) -> Data? {
 
     cg.saveGState()
     cg.addPath(localPrismPath)
-    cg.setLineWidth(2.2)
+    cg.setLineWidth(2.6)
     cg.replacePathWithStrokedPath()
     cg.clip()
     if let prismRim = CGGradient(
