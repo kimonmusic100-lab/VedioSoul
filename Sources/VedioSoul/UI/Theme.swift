@@ -104,10 +104,10 @@ enum Theme {
   static let currentRowBorder = Color.dynamicHex(dark: 0x7CACF8, darkAlpha: 0.36, light: 0x1A73E8, lightAlpha: 0.30)
   static let sliderFill = Color.dynamicHex(dark: 0xE8EAED, light: 0x1F2229)
   static let sliderTrack = Color.dynamicHex(dark: 0xFFFFFF, darkAlpha: 0.16, light: 0x0F172A, lightAlpha: 0.13)
-  static let surfaceBorder = Color.dynamicHex(dark: 0xFFFFFF, darkAlpha: 0.12, light: 0x0F172A, lightAlpha: 0.10)
+  static let surfaceBorder = Color.dynamicHex(dark: 0xFFFFFF, darkAlpha: 0.09, light: 0x0F172A, lightAlpha: 0.075)
   static let surfaceBorderStrong = Color.dynamicHex(dark: 0xFFFFFF, darkAlpha: 0.22, light: 0x0F172A, lightAlpha: 0.18)
   static let destructiveTint = Color.dynamicHex(dark: 0xFF8A95, light: 0xD93025)
-  static let shadowColor = Color.dynamicHex(dark: 0x0A0B0E, darkAlpha: 0.50, light: 0x0F172A, lightAlpha: 0.15)
+  static let shadowColor = Color.dynamicHex(dark: 0x0A0B0E, darkAlpha: 0.24, light: 0x0F172A, lightAlpha: 0.07)
   static let modalScrim = Color.dynamicHex(dark: 0x0A0B0E, darkAlpha: 0.64, light: 0x0F172A, lightAlpha: 0.30)
 }
 
@@ -151,15 +151,15 @@ private struct EnergySurfaceModifier<S: InsettableShape>: ViewModifier {
     let isLight = colorScheme == .light
     let sheenGradient = LinearGradient(
       colors: isLight
-        ? [Color.white.opacity(0.32), Color.white.opacity(0.06), Color.clear]
-        : [Color.white.opacity(0.08), Color.clear, Color.white.opacity(0.02)],
+        ? [Color.white.opacity(0.10), Color.clear]
+        : [Color.white.opacity(0.03), Color.clear],
       startPoint: .top,
       endPoint: .bottom
     )
     let rimGradient = LinearGradient(
       colors: isLight
-        ? [Color.white.opacity(0.72), Color.white.opacity(0.22)]
-        : [Color.white.opacity(0.22), Color.white.opacity(0.06)],
+        ? [Color.white.opacity(0.30), Color.white.opacity(0.12)]
+        : [Color.white.opacity(0.11), Color.white.opacity(0.05)],
       startPoint: .top,
       endPoint: .bottom
     )
@@ -175,7 +175,7 @@ private struct EnergySurfaceModifier<S: InsettableShape>: ViewModifier {
         }
         shape.fill(style.tintFill(for: colorScheme))
         shape.fill(sheenGradient)
-        shape.strokeBorder(rimGradient, lineWidth: 0.75)
+        shape.strokeBorder(rimGradient, lineWidth: 0.5)
       }
     )
   }
@@ -257,35 +257,85 @@ struct SnappyButtonStyle: ButtonStyle {
 
 // MARK: - Energy Visual Components & Backdrops
 
-struct EnergySparkMark: View {
-  var size: CGFloat = 16
+private struct RoundedPlayTriangle: Shape {
+  var cornerRadiusFraction: CGFloat = 0.20
+
+  func path(in rect: CGRect) -> Path {
+    let p0 = CGPoint(x: rect.minX + rect.width * 0.12, y: rect.minY + rect.height * 0.08)
+    let p1 = CGPoint(x: rect.maxX - rect.width * 0.04, y: rect.midY)
+    let p2 = CGPoint(x: rect.minX + rect.width * 0.12, y: rect.maxY - rect.height * 0.08)
+    let points = [p0, p1, p2]
+    let radius = min(rect.width, rect.height) * cornerRadiusFraction
+
+    var path = Path()
+    for i in 0..<3 {
+      let prev = points[(i + 2) % 3]
+      let curr = points[i]
+      let next = points[(i + 1) % 3]
+
+      let v1 = CGVector(dx: prev.x - curr.x, dy: prev.y - curr.y)
+      let v2 = CGVector(dx: next.x - curr.x, dy: next.y - curr.y)
+      let len1 = hypot(v1.dx, v1.dy)
+      let len2 = hypot(v2.dx, v2.dy)
+      let r1 = min(radius, len1 * 0.4)
+      let r2 = min(radius, len2 * 0.4)
+
+      let startPt = CGPoint(x: curr.x + v1.dx / len1 * r1, y: curr.y + v1.dy / len1 * r1)
+      let endPt = CGPoint(x: curr.x + v2.dx / len2 * r2, y: curr.y + v2.dy / len2 * r2)
+
+      if i == 0 {
+        path.move(to: startPt)
+      } else {
+        path.addLine(to: startPt)
+      }
+      path.addQuadCurve(to: endPt, control: curr)
+    }
+    path.closeSubpath()
+    return path
+  }
+}
+
+struct VedioSoulLogoMark: View {
+  @Environment(\.colorScheme) private var colorScheme
+  var size: CGFloat = 18
 
   var body: some View {
-    Path { path in
-      let mid = size / 2
-      let inner = size * 0.17
-      path.move(to: CGPoint(x: mid, y: 0))
-      path.addQuadCurve(
-        to: CGPoint(x: size, y: mid),
-        control: CGPoint(x: mid + inner, y: mid - inner)
-      )
-      path.addQuadCurve(
-        to: CGPoint(x: mid, y: size),
-        control: CGPoint(x: mid + inner, y: mid + inner)
-      )
-      path.addQuadCurve(
-        to: CGPoint(x: 0, y: mid),
-        control: CGPoint(x: mid - inner, y: mid + inner)
-      )
-      path.addQuadCurve(
-        to: CGPoint(x: mid, y: 0),
-        control: CGPoint(x: mid - inner, y: mid - inner)
-      )
-      path.closeSubpath()
+    let prismWidth = size * 0.78
+    let prismHeight = size * 0.84
+    let rimOpacity = colorScheme == .light ? 0.45 : 0.30
+
+    ZStack {
+      RoundedPlayTriangle()
+        .fill(
+          LinearGradient(
+            colors: [Theme.energyBlue, Theme.energyCyan],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+          )
+        )
+        .opacity(0.78)
+        .frame(width: prismWidth, height: prismHeight)
+        .rotationEffect(.degrees(-7))
+        .offset(x: -size * 0.11, y: -size * 0.04)
+
+      RoundedPlayTriangle()
+        .fill(
+          LinearGradient(
+            colors: [Theme.energySky, Theme.energyIris, Theme.energyCoral],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+          )
+        )
+        .opacity(0.86)
+        .overlay(
+          RoundedPlayTriangle()
+            .stroke(Color.white.opacity(rimOpacity), lineWidth: 0.5)
+        )
+        .frame(width: prismWidth, height: prismHeight)
+        .offset(x: size * 0.09, y: size * 0.04)
     }
-    .fill(Theme.energySpectrumGradient)
     .frame(width: size, height: size)
-    .shadow(color: Theme.energyBlue.opacity(0.40), radius: size * 0.35)
+    .shadow(color: Theme.energyBlue.opacity(0.28), radius: size * 0.25)
   }
 }
 
@@ -307,6 +357,7 @@ struct EnergyFieldBackdrop: View {
     let filamentBlue = isLight ? Color(hex: 0x2563EB) : Color(hex: 0x4C8DF6)
     let filamentCyan = isLight ? Color(hex: 0x06B6D4) : Color(hex: 0x5CE1E6)
     let filamentIris = isLight ? Color(hex: 0x8B5CF6) : Color(hex: 0xA78BFA)
+    let filamentWarm = isLight ? Color(hex: 0xF43F5E) : Color(hex: 0xFF7B89)
 
     TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
       let t = timeline.date.timeIntervalSinceReferenceDate
@@ -356,47 +407,51 @@ struct EnergyFieldBackdrop: View {
             endRadius: max(w, h) * 0.48
           )
 
-          // 5 luminous energy horizon filaments
+          // 28 tightly-woven silky harmonic energy ribbons
           Canvas { context, size in
-            let filamentCount = 5
-            for i in 0..<filamentCount {
-              let frac = Double(i) / Double(filamentCount - 1)
-              let phase = t * 0.36 + frac * 1.45
-              let lift = sin(phase) * size.height * 0.036
-              let yBase = size.height * (0.42 + (frac - 0.5) * 0.14) + lift
+            let ribbonCount = 28
+            for i in 0..<ribbonCount {
+              let frac = Double(i) / Double(ribbonCount - 1)
+              let envelope = sin(frac * .pi)
+              let phase = t * 0.34 + frac * 3.4
+              let driftL = sin(phase) * size.height * 0.035
+              let driftR = cos(phase * 0.78) * size.height * 0.035
+              let swayC1 = sin(phase * 0.92 + 0.6) * size.height * 0.045
+              let swayC2 = cos(phase * 0.88 + 1.1) * size.height * 0.045
+
+              let startY = size.height * (0.24 + frac * 0.38) + driftL
+              let endY = size.height * (0.66 - frac * 0.34) + driftR
+              let c1Y = size.height * (0.64 - frac * 0.18) + swayC1
+              let c2Y = size.height * (0.22 + (1.0 - frac) * 0.24) + swayC2
 
               var path = Path()
-              path.move(to: CGPoint(x: -size.width * 0.06, y: yBase + cos(phase * 0.8) * 18))
+              path.move(to: CGPoint(x: -size.width * 0.06, y: startY))
               path.addCurve(
-                to: CGPoint(x: size.width * 1.06, y: yBase - sin(phase * 0.75) * 20),
-                control1: CGPoint(
-                  x: size.width * 0.34,
-                  y: yBase - size.height * 0.10 + sin(phase * 1.1) * 24
-                ),
-                control2: CGPoint(
-                  x: size.width * 0.68,
-                  y: yBase + size.height * 0.10 + cos(phase * 0.95) * 24
-                )
+                to: CGPoint(x: size.width * 1.06, y: endY),
+                control1: CGPoint(x: size.width * 0.32, y: c1Y),
+                control2: CGPoint(x: size.width * 0.68, y: c2Y)
               )
 
-              let baseAlpha = isLight ? 0.19 : 0.14
-              let breath = isLight ? 0.07 : 0.08
-              let alpha = (baseAlpha + breath * sin(t * 0.45 + frac * 2.1)) * (isEnergized ? 1.55 : 1.0)
+              let breath = 0.80 + 0.20 * sin(t * 0.42 + frac * 4.2)
+              let baseAlpha = isLight ? 0.22 : 0.17
+              let alpha = baseAlpha * (0.28 + 0.72 * envelope) * breath * (isEnergized ? 1.48 : 1.0)
+              let isWarmHarmonic = abs(frac - 0.52) < 0.22 && i % 3 == 1
+              let midAccent = isWarmHarmonic ? filamentWarm.opacity(alpha * 0.95) : filamentCyan.opacity(alpha * 1.15)
               let gradient = Gradient(colors: [
                 Color.clear,
-                filamentBlue.opacity(alpha),
-                filamentCyan.opacity(alpha * 1.15),
-                filamentIris.opacity(alpha * 0.9),
+                filamentBlue.opacity(alpha * 0.90),
+                midAccent,
+                filamentIris.opacity(alpha * 0.95),
                 Color.clear
               ])
               context.stroke(
                 path,
                 with: .linearGradient(
                   gradient,
-                  startPoint: CGPoint(x: 0, y: yBase),
-                  endPoint: CGPoint(x: size.width, y: yBase)
+                  startPoint: CGPoint(x: 0, y: startY),
+                  endPoint: CGPoint(x: size.width, y: endY)
                 ),
-                lineWidth: 1.0 + 0.45 * sin(frac * .pi)
+                lineWidth: 0.65 + 0.55 * envelope
               )
             }
           }

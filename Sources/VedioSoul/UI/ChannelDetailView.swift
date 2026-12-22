@@ -330,9 +330,9 @@ struct ChannelDetailView: View {
         .energySurface(panelShape, style: .panel)
         .clipShape(panelShape)
         .overlay(
-          panelShape.stroke(Theme.surfaceBorder, lineWidth: 1)
+          panelShape.stroke(Theme.surfaceBorder, lineWidth: 0.75)
         )
-        .shadow(color: Theme.shadowColor, radius: 22, x: 0, y: 10)
+        .shadow(color: Theme.shadowColor, radius: 12, x: 0, y: 4)
         .padding(.top, model.isFullscreen ? 14 : 38)
         .padding(.bottom, 14)
         .padding(.trailing, 14)
@@ -777,9 +777,9 @@ struct ChannelDetailView: View {
           .energySurface(Capsule(style: .continuous), style: .floating)
           .overlay(
             Capsule(style: .continuous)
-              .stroke(Theme.surfaceBorder, lineWidth: 1)
+              .stroke(Theme.surfaceBorder, lineWidth: 0.75)
           )
-          .shadow(color: Theme.shadowColor, radius: 12, y: 4)
+          .shadow(color: Theme.shadowColor, radius: 8, y: 2)
         }
         .opacity(isChannelPanelOpen ? 0 : 1)
         .scaleEffect(isChannelPanelOpen ? 0.92 : 1.0, anchor: .trailing)
@@ -1283,7 +1283,7 @@ private struct HeroVideoBanner: View {
     .overlay(
       shape.stroke(isHovered ? Theme.surfaceBorderStrong : Theme.surfaceBorder, lineWidth: 1)
     )
-    .shadow(color: Theme.shadowColor, radius: 18, y: 8)
+    .shadow(color: Theme.shadowColor, radius: 10, y: 3)
     .onHover { isHovered = $0 }
     .pluginVideoContextMenu(itemActions: itemActions, onPlay: onPlay, onAction: onAction)
   }
@@ -2170,7 +2170,7 @@ private struct PluginActionConfirmModal: View {
       .overlay(
         cardShape.stroke(Theme.surfaceBorderStrong, lineWidth: 1)
       )
-      .shadow(color: Theme.shadowColor, radius: 28, x: 0, y: 12)
+      .shadow(color: Theme.shadowColor, radius: 14, x: 0, y: 5)
     }
   }
 }

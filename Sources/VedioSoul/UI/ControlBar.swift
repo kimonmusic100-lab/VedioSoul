@@ -277,9 +277,9 @@ struct ControlBar: View {
     .energySurface(barShape, style: .floating)
     .overlay(
       barShape
-        .stroke(Theme.surfaceBorder, lineWidth: 1)
+        .stroke(Theme.surfaceBorder, lineWidth: 0.75)
     )
-    .shadow(color: Theme.shadowColor, radius: 22, y: 10)
+    .shadow(color: Theme.shadowColor, radius: 12, y: 4)
     .onHover { hovering in
       model.setHoveringControls(hovering)
     }

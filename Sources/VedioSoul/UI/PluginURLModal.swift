@@ -170,7 +170,7 @@ struct PluginURLModal: View {
       .overlay(
         cardShape.stroke(Theme.surfaceBorderStrong, lineWidth: 1)
       )
-      .shadow(color: Theme.shadowColor, radius: 28, x: 0, y: 12)
+      .shadow(color: Theme.shadowColor, radius: 14, x: 0, y: 5)
     }
     .onAppear {
       if selectedPluginID.isEmpty, let first = openerPlugins.first {

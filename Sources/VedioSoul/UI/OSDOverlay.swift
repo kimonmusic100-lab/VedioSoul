@@ -19,9 +19,9 @@ struct OSDOverlay: View {
         .energySurface(Capsule(style: .continuous), style: .floating)
         .overlay(
           Capsule(style: .continuous)
-            .stroke(Theme.surfaceBorderStrong, lineWidth: 1)
+            .stroke(Theme.surfaceBorderStrong, lineWidth: 0.75)
         )
-        .shadow(color: Theme.shadowColor, radius: 14, y: 5)
+        .shadow(color: Theme.shadowColor, radius: 8, y: 2)
         .transition(.opacity.combined(with: .scale(scale: 0.94)))
       }
     }

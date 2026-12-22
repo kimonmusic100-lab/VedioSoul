@@ -185,9 +185,9 @@ struct PlayerView: View {
         .energySurface(cardShape, style: .panel)
         .clipShape(cardShape)
         .overlay(
-          cardShape.stroke(Theme.surfaceBorder, lineWidth: 1)
+          cardShape.stroke(Theme.surfaceBorder, lineWidth: 0.75)
         )
-        .shadow(color: Theme.shadowColor, radius: 22, x: 0, y: 10)
+        .shadow(color: Theme.shadowColor, radius: 12, x: 0, y: 4)
         .padding(.top, model.isFullscreen ? 14 : 38)
         .padding(.bottom, 14)
         .padding(.trailing, 14)

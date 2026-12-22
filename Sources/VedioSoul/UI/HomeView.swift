@@ -2,7 +2,6 @@ import SwiftUI
 
 struct HomeView: View {
   @Environment(PlayerModel.self) private var model
-  @Environment(\.colorScheme) private var colorScheme
   var isDropTargeted: Bool = false
 
   @State private var isHeroHovered: Bool = false
@@ -164,7 +163,7 @@ struct HomeView: View {
           }
         } else {
           HStack(spacing: 9) {
-            EnergySparkMark(size: 16)
+            VedioSoulLogoMark(size: 18)
             Text("VedioSoul")
               .font(.system(size: 20, weight: .semibold))
               .tracking(-0.4)
@@ -222,9 +221,9 @@ struct HomeView: View {
     .energySurface(Capsule(style: .continuous), style: .floating)
     .overlay(
       Capsule(style: .continuous)
-        .stroke(Theme.surfaceBorder, lineWidth: 1)
+        .stroke(Theme.surfaceBorder, lineWidth: 0.75)
     )
-    .shadow(color: Theme.shadowColor, radius: 14, y: 4)
+    .shadow(color: Theme.shadowColor, radius: 8, y: 2)
   }
 
   private var centerActionStage: some View {
@@ -252,9 +251,9 @@ struct HomeView: View {
             .padding(-2)
         )
         .shadow(
-          color: isPrimaryCTAHovered ? Theme.energyBlue.opacity(0.42) : Theme.shadowColor,
-          radius: isPrimaryCTAHovered ? 18 : 12,
-          y: isPrimaryCTAHovered ? 4 : 6
+          color: isPrimaryCTAHovered ? Theme.energyBlue.opacity(0.32) : Theme.shadowColor,
+          radius: isPrimaryCTAHovered ? 12 : 8,
+          y: 2
         )
         .scaleEffect(isPrimaryCTAHovered ? 1.025 : 1.0)
         .contentShape(ctaShape)
@@ -307,18 +306,9 @@ struct HomeView: View {
       .energySurface(dockShape, style: .dock)
       .clipShape(dockShape)
       .overlay(
-        dockShape.stroke(
-          LinearGradient(
-            colors: colorScheme == .light
-              ? [Color.white.opacity(0.8), Theme.surfaceBorder]
-              : [Color.white.opacity(0.16), Color.white.opacity(0.05)],
-            startPoint: .top,
-            endPoint: .bottom
-          ),
-          lineWidth: 1
-        )
+        dockShape.stroke(Theme.surfaceBorder, lineWidth: 0.75)
       )
-      .shadow(color: Theme.shadowColor, radius: 24, y: 10)
+      .shadow(color: Theme.shadowColor, radius: 10, y: 3)
       .padding(.horizontal, 28)
       .padding(.bottom, showExpandToggle ? 12 : 26)
 
@@ -464,7 +454,7 @@ private struct PluginBrandTileCanvas: View {
     let secondaryColor = Color(hex: brand.secondaryHex)
     let primaryPlaneAlpha = isEnabled ? (isLight ? (elevated ? 0.34 : 0.22) : (elevated ? 0.34 : 0.20)) : 0.08
     let secondaryPlaneAlpha = isEnabled ? (isLight ? (elevated ? 0.24 : 0.14) : (elevated ? 0.38 : 0.22)) : 0.08
-    let shadowAlpha = isEnabled ? (elevated ? (isLight ? 0.28 : 0.48) : (isLight ? 0.10 : 0.22)) : 0.0
+    let shadowAlpha = (isEnabled ? (elevated ? (isLight ? 0.28 : 0.48) : (isLight ? 0.10 : 0.22)) : 0.0) * 0.5
 
     ZStack {
       (isLight ? Color(hex: 0xFFFFFF).opacity(0.68) : Color(hex: 0x161820).opacity(0.66))
@@ -489,7 +479,7 @@ private struct PluginBrandTileCanvas: View {
         .minimumScaleFactor(0.42)
         .padding(.horizontal, horizontalPadding)
         .foregroundStyle(brandColor.opacity(isEnabled ? 1.0 : 0.42))
-        .shadow(color: brandColor.opacity(shadowAlpha), radius: elevated ? 12 : 6, y: 2)
+        .shadow(color: brandColor.opacity(shadowAlpha), radius: elevated ? 6 : 3, y: 0.5)
     }
   }
 }
@@ -522,16 +512,16 @@ private struct DockPluginTile: View {
             isSelected
               ? Theme.accent.opacity(0.85)
               : (isHovered ? Theme.surfaceBorderStrong : Theme.surfaceBorder),
-            lineWidth: isSelected ? 1.8 : 1.0
+            lineWidth: isSelected ? 1.4 : 0.75
           )
         )
         .shadow(
-          color: isSelected ? Theme.energyBlue.opacity(0.26) : (isHovered ? brandColor.opacity(0.20) : Theme.shadowColor),
-          radius: elevated ? 16 : 8,
-          y: elevated ? 6 : 3
+          color: isSelected ? Theme.energyBlue.opacity(0.18) : (isHovered ? brandColor.opacity(0.12) : Theme.shadowColor),
+          radius: elevated ? 8 : 3,
+          y: elevated ? 2 : 1
         )
-        .offset(y: isSelected ? -4 : (isHovered ? -2 : 0))
-        .scaleEffect(isSelected ? 1.045 : (isHovered ? 1.02 : 1.0))
+        .offset(y: isSelected ? -2 : (isHovered ? -1 : 0))
+        .scaleEffect(isSelected ? 1.02 : (isHovered ? 1.01 : 1.0))
         .animation(.spring(response: 0.24, dampingFraction: 0.80), value: isSelected)
         .animation(.spring(response: 0.24, dampingFraction: 0.80), value: isHovered)
         .contentShape(shape)
@@ -632,16 +622,16 @@ private struct HomePluginGridTile: View {
         .overlay(
           shape.stroke(
             isHovered ? Theme.surfaceBorderStrong : Theme.surfaceBorder,
-            lineWidth: isHovered ? 1.4 : 1.0
+            lineWidth: isHovered ? 1.0 : 0.75
           )
         )
         .shadow(
-          color: isHovered ? brandColor.opacity(0.22) : Theme.shadowColor,
-          radius: isHovered ? 16 : 8,
-          y: isHovered ? 6 : 3
+          color: isHovered ? brandColor.opacity(0.12) : Theme.shadowColor,
+          radius: isHovered ? 8 : 3,
+          y: isHovered ? 2 : 1
         )
-        .scaleEffect(isHovered ? 1.025 : 1.0)
-        .offset(y: isHovered ? -2 : 0)
+        .scaleEffect(isHovered ? 1.012 : 1.0)
+        .offset(y: isHovered ? -1 : 0)
         .animation(.spring(response: 0.24, dampingFraction: 0.80), value: isHovered)
 
         HStack(alignment: .firstTextBaseline, spacing: 6) {
