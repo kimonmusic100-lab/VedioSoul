@@ -4,3 +4,8 @@ deps/lib/
 .swiftpm/
 .DS_Store
 /Plugins/
+/android/.gradle/
+/android/local.properties
+/android/app/build/
+/android/build/
+/android/.kotlin/
