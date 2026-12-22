@@ -138,6 +138,13 @@ struct PlayerView: View {
         .animation(.easeInOut(duration: 0.22), value: showTitlebar)
       }
 
+      if model.hasMedia && !isEmbeddedPluginActive && !model.isInFullscreenTransition {
+        CenterPauseOverlay()
+          .zIndex(4)
+        EdgeNavigationOverlay()
+          .zIndex(4)
+      }
+
       if model.hasMedia && !isEmbeddedPluginActive {
         HStack(spacing: 0) {
           Spacer(minLength: 0)

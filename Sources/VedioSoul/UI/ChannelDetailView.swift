@@ -79,6 +79,11 @@ struct ChannelDetailView: View {
                 .allowsHitTesting(false)
             }
 
+            if model.hasMedia && !isDrawerExpanded && !model.isInFullscreenTransition {
+              CenterPauseOverlay()
+                .zIndex(4)
+            }
+
             if model.hasMedia && !isDrawerExpanded {
               VStack {
                 Spacer()
@@ -108,7 +113,7 @@ struct ChannelDetailView: View {
                 } label: {
                   Image(systemName: isDrawerExpanded ? "chevron.down" : "chevron.up")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.secondaryText)
+                    .foregroundStyle(Theme.primaryText)
                     .frame(width: 48, height: 22)
                     .energySurface(Capsule(style: .continuous), style: .floating)
                     .overlay(
@@ -1701,7 +1706,7 @@ private struct ListRowActionButton: View {
         } else {
           Image(systemName: icon)
             .font(.system(size: 12.5))
-            .foregroundStyle(isHovered ? Theme.brightText : (tint ?? Theme.secondaryText))
+            .foregroundStyle(isHovered ? Theme.brightText : (tint ?? Theme.primaryText))
         }
       }
       .frame(width: 28, height: 28)
@@ -1731,7 +1736,7 @@ private struct LayoutSegmentButton: View {
     Button(action: action) {
       Image(systemName: icon)
         .font(.system(size: 11.5, weight: active ? .semibold : .regular))
-        .foregroundStyle(active ? Theme.accent : (isHovered ? Theme.primaryText : Theme.mutedIcon))
+        .foregroundStyle(active ? Theme.accent : (isHovered ? Theme.brightText : Theme.primaryText))
         .frame(width: 26, height: 22)
         .background(
           shape.fill(active ? Theme.energyContainer : (isHovered ? Theme.pillHoverBg.opacity(0.6) : Color.clear))
@@ -2377,7 +2382,7 @@ private struct StageUtilityIconButton: View {
         } else {
           Image(systemName: icon)
             .font(.system(size: 12.5, weight: active ? .semibold : .regular))
-            .foregroundStyle(active ? Theme.accent : (isHovered ? Theme.primaryText : Theme.secondaryText))
+            .foregroundStyle(active ? Theme.accent : (isHovered ? Theme.brightText : Theme.primaryText))
         }
       }
       .frame(width: 28, height: 24)
@@ -2413,7 +2418,7 @@ private struct HeaderIconButton: View {
     Button(action: action) {
       Image(systemName: icon)
         .font(.system(size: 13, weight: active ? .semibold : .regular))
-        .foregroundStyle(active ? Theme.accent : Theme.secondaryText)
+        .foregroundStyle(active ? Theme.accent : (isHovered ? Theme.brightText : Theme.primaryText))
         .frame(width: 28, height: 28)
         .background(
           shape

@@ -25,6 +25,7 @@ extension PlayerModel {
     persistWatchLaterIfNeeded()
     recordCurrentFileInHistory(forceSave: true)
     mpv.setInt("playlist-pos", Int64(index))
+    isPaused = false
     mpv.setFlag("pause", false)
     showControlsTemporarily()
   }

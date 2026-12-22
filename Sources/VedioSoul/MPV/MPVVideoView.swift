@@ -1,6 +1,12 @@
 import Cocoa
 import SwiftUI
 
+enum VideoEdgeHover: Equatable {
+  case none
+  case left
+  case right
+}
+
 final class MPVVideoView: NSView {
   private enum GestureAxis {
     case horizontal
@@ -11,6 +17,7 @@ final class MPVVideoView: NSView {
 
   var onMouseActivity: (() -> Void)?
   var onMouseExitedWindow: (() -> Void)?
+  var onEdgeHoverChanged: ((VideoEdgeHover) -> Void)?
   var onSingleClick: (() -> Void)?
   var onDoubleClick: (() -> Void)?
   var onHorizontalScroll: ((CGFloat) -> Void)?
@@ -26,6 +33,7 @@ final class MPVVideoView: NSView {
   private var clickSuppressionOrigin: NSPoint?
   private var clickSuppressionTimestamp: TimeInterval = 0
   private var activeScrollAxis: GestureAxis?
+  private var currentHoveredEdge: VideoEdgeHover = .none
   private var isMousePanning = false
   private var lastMousePanLocation: NSPoint?
   private var threeFingerPrevCenter: CGPoint?
@@ -167,11 +175,13 @@ final class MPVVideoView: NSView {
       clickSuppressionOrigin = nil
     }
     onMouseActivity?()
+    updateHoveredEdge(for: convert(event.locationInWindow, from: nil))
     super.mouseMoved(with: event)
   }
 
   override func mouseEntered(with event: NSEvent) {
     onMouseActivity?()
+    updateHoveredEdge(for: convert(event.locationInWindow, from: nil))
     super.mouseEntered(with: event)
   }
 
@@ -179,9 +189,30 @@ final class MPVVideoView: NSView {
     clickSuppressionOrigin = nil
     let localPoint = convert(event.locationInWindow, from: nil)
     if !bounds.contains(localPoint) {
+      if currentHoveredEdge != .none {
+        currentHoveredEdge = .none
+        onEdgeHoverChanged?(.none)
+      }
       onMouseExitedWindow?()
     }
     super.mouseExited(with: event)
+  }
+
+  private func updateHoveredEdge(for localPoint: NSPoint) {
+    let edgeZone = min(max(bounds.width * 0.10, 72), 120)
+    let inVerticalBand = localPoint.y > 92 && localPoint.y < bounds.height - 76
+    let nextEdge: VideoEdgeHover
+    if inVerticalBand && localPoint.x >= 0 && localPoint.x <= edgeZone {
+      nextEdge = .left
+    } else if inVerticalBand && localPoint.x <= bounds.width && localPoint.x >= bounds.width - edgeZone {
+      nextEdge = .right
+    } else {
+      nextEdge = .none
+    }
+    if nextEdge != currentHoveredEdge {
+      currentHoveredEdge = nextEdge
+      onEdgeHoverChanged?(nextEdge)
+    }
   }
 
   override func mouseDown(with event: NSEvent) {

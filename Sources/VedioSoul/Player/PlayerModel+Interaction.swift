@@ -570,11 +570,7 @@ extension PlayerModel {
   func perform(_ action: InputAction) {
     switch action {
     case .togglePause:
-      let willPause = !isPaused
       togglePause()
-      if hasMedia {
-        showOSD(icon: willPause ? "pause.fill" : "play.fill", text: willPause ? "暂停" : "播放")
-      }
     case .seekBackward(let sec):
       seekRelative(-sec)
       if hasMedia { showOSD(icon: "gobackward", text: "-\(Int(sec.rounded()))s") }

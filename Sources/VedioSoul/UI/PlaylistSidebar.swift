@@ -116,7 +116,7 @@ struct PlaylistSidebar: View {
         } label: {
           Image(systemName: "ellipsis.circle")
             .font(.system(size: 14))
-            .foregroundStyle(Theme.secondaryText)
+            .foregroundStyle(Theme.primaryText)
         }
         .menuStyle(.borderlessButton)
         .fixedSize()

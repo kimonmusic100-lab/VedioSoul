@@ -326,7 +326,7 @@ struct HomeView: View {
     } label: {
       Image(systemName: "chevron.up")
         .font(.system(size: 11, weight: .semibold))
-        .foregroundStyle(Theme.secondaryText)
+        .foregroundStyle(Theme.primaryText)
         .frame(width: 44, height: 22)
         .energySurface(Capsule(style: .continuous), style: .floating)
         .overlay(
@@ -351,7 +351,7 @@ struct HomeView: View {
         } label: {
           Image(systemName: "chevron.down")
             .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(Theme.secondaryText)
+            .foregroundStyle(Theme.primaryText)
             .frame(width: 48, height: 22)
             .energySurface(Capsule(style: .continuous), style: .floating)
             .overlay(
@@ -457,7 +457,7 @@ private struct PluginBrandTileCanvas: View {
     let shadowAlpha = (isEnabled ? (elevated ? (isLight ? 0.28 : 0.48) : (isLight ? 0.10 : 0.22)) : 0.0) * 0.5
 
     ZStack {
-      (isLight ? Color(hex: 0xFFFFFF).opacity(0.68) : Color(hex: 0x161820).opacity(0.66))
+      (isLight ? Color(hex: 0xFFFFFF).opacity(0.38) : Color(hex: 0x161820).opacity(0.66))
         .opacity(isEnabled ? 1.0 : 0.60)
 
       Circle()
@@ -550,7 +550,7 @@ private struct DockUtilityButton: View {
     Button(action: action) {
       Image(systemName: icon)
         .font(.system(size: 12.5, weight: active ? .semibold : .regular))
-        .foregroundStyle(active ? Theme.accent : (isHovered ? Theme.primaryText : Theme.secondaryText))
+        .foregroundStyle(active ? Theme.accent : (isHovered ? Theme.brightText : Theme.primaryText))
         .frame(width: 30, height: 28)
         .background(
           Circle()

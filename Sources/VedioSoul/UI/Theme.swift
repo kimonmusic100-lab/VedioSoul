@@ -49,7 +49,7 @@ enum Theme {
   // MARK: - Neutral Surface Ladder (Dark Obsidian / Daylight Porcelain)
   static let canvas = Color.dynamicHex(dark: 0x0D0E12, light: 0xF6F8FC)
   static let surfaceLow = Color.dynamicHex(dark: 0x14161B, light: 0xEFF3F9)
-  static let surface = Color.dynamicHex(dark: 0xFFFFFF, darkAlpha: 0.065, light: 0xFFFFFF, lightAlpha: 0.46)
+  static let surface = Color.dynamicHex(dark: 0xFFFFFF, darkAlpha: 0.065, light: 0xFFFFFF, lightAlpha: 0.24)
   static let surfaceHigh = Color.dynamicHex(dark: 0xFFFFFF, darkAlpha: 0.105, light: 0x0F172A, lightAlpha: 0.065)
   static let surfaceHover = Color.dynamicHex(dark: 0xFFFFFF, darkAlpha: 0.165, light: 0x0F172A, lightAlpha: 0.115)
 
@@ -119,10 +119,14 @@ enum EnergySurfaceStyle {
 
   fileprivate func materialOpacity(for scheme: ColorScheme) -> Double {
     switch (scheme, self) {
-    case (.dark, .dock), (.light, .dock): return 0.84
-    case (.dark, .floating), (.light, .floating): return 0.86
-    case (.dark, .panel), (.light, .panel): return 0.88
-    case (.dark, .bar), (.light, .bar): return 0.88
+    case (.dark, .dock): return 0.84
+    case (.dark, .floating): return 0.86
+    case (.dark, .panel): return 0.88
+    case (.dark, .bar): return 0.88
+    case (.light, .dock): return 0.54
+    case (.light, .floating): return 0.62
+    case (.light, .panel): return 0.68
+    case (.light, .bar): return 0.64
     @unknown default: return 0.86
     }
   }
@@ -133,10 +137,10 @@ enum EnergySurfaceStyle {
     case (.dark, .floating): return Color(hex: 0x0E1016).opacity(0.22)
     case (.dark, .panel): return Color(hex: 0x0D0F15).opacity(0.24)
     case (.dark, .bar): return Color(hex: 0x0D0F15).opacity(0.22)
-    case (.light, .dock): return Color(hex: 0xFFFFFF).opacity(0.20)
-    case (.light, .floating): return Color(hex: 0xFFFFFF).opacity(0.24)
-    case (.light, .panel): return Color(hex: 0xF8FAFF).opacity(0.26)
-    case (.light, .bar): return Color(hex: 0xF8FAFF).opacity(0.24)
+    case (.light, .dock): return Color(hex: 0xFFFFFF).opacity(0.08)
+    case (.light, .floating): return Color(hex: 0xFFFFFF).opacity(0.12)
+    case (.light, .panel): return Color(hex: 0xF8FAFF).opacity(0.14)
+    case (.light, .bar): return Color(hex: 0xF8FAFF).opacity(0.10)
     @unknown default: return Color(hex: 0x0E1016).opacity(0.22)
     }
   }
@@ -151,14 +155,14 @@ private struct EnergySurfaceModifier<S: InsettableShape>: ViewModifier {
     let isLight = colorScheme == .light
     let sheenGradient = LinearGradient(
       colors: isLight
-        ? [Color.white.opacity(0.10), Color.clear]
+        ? [Color.white.opacity(0.14), Color.clear]
         : [Color.white.opacity(0.03), Color.clear],
       startPoint: .top,
       endPoint: .bottom
     )
     let rimGradient = LinearGradient(
       colors: isLight
-        ? [Color.white.opacity(0.30), Color.white.opacity(0.12)]
+        ? [Color.white.opacity(0.42), Color.white.opacity(0.16)]
         : [Color.white.opacity(0.11), Color.white.opacity(0.05)],
       startPoint: .top,
       endPoint: .bottom
@@ -166,7 +170,10 @@ private struct EnergySurfaceModifier<S: InsettableShape>: ViewModifier {
 
     content.background(
       ZStack {
-        if style == .panel {
+        if isLight {
+          shape.fill(.ultraThinMaterial)
+            .opacity(style.materialOpacity(for: colorScheme))
+        } else if style == .panel {
           shape.fill(.regularMaterial)
             .opacity(style.materialOpacity(for: colorScheme))
         } else {

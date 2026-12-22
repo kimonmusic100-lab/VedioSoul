@@ -66,6 +66,7 @@ final class PlayerModel: MPVControllerDelegate {
   static let defaultWindowSize = NSSize(width: 1080, height: 680)
 
   var isPaused: Bool = true
+  var isLoadingMedia: Bool = false
   var position: Double = 0
   var duration: Double = 0
   var volume: Double = 100
@@ -73,12 +74,18 @@ final class PlayerModel: MPVControllerDelegate {
   var title: String = ""
   var hasMedia: Bool = false {
     didSet {
+      if !hasMedia {
+        hoveredVideoEdge = .none
+      }
       syncWindowChromeVisibility(animated: true)
     }
   }
   var isSeeking: Bool = false
   var controlsVisible: Bool = true {
     didSet {
+      if !controlsVisible {
+        hoveredVideoEdge = .none
+      }
       syncWindowChromeVisibility(animated: true)
     }
   }
@@ -104,6 +111,9 @@ final class PlayerModel: MPVControllerDelegate {
     didSet {
       if activePanel != .settings {
         recordingBindingID = nil
+      }
+      if activePanel != .none {
+        hoveredVideoEdge = .none
       }
       if activePanel == .none {
         isHoveringSidePanel = false
@@ -204,6 +214,7 @@ final class PlayerModel: MPVControllerDelegate {
   var isHoveringControls: Bool = false
   var isHoveringSidePanel: Bool = false
   var isMouseInsideWindow: Bool = false
+  var hoveredVideoEdge: VideoEdgeHover = .none
   var lastCursorHideMouseLocation: NSPoint? = nil
   var hideTimer: Timer?
   let autoHideDelay: TimeInterval = 3.0
@@ -288,6 +299,7 @@ final class PlayerModel: MPVControllerDelegate {
 
     self.videoView.onMouseActivity = { [weak self] in self?.handleMouseActivity() }
     self.videoView.onMouseExitedWindow = { [weak self] in self?.handleMouseExited() }
+    self.videoView.onEdgeHoverChanged = { [weak self] edge in self?.hoveredVideoEdge = edge }
     self.videoView.onSingleClick = { [weak self] in self?.handleVideoSingleClick() }
     self.videoView.onDoubleClick = { [weak self] in self?.handleVideoDoubleClick() }
     self.videoView.onHorizontalScroll = { [weak self] delta in self?.handleHorizontalScroll(delta: delta) }
@@ -379,6 +391,8 @@ final class PlayerModel: MPVControllerDelegate {
 
     position = 0
     duration = 0
+    isPaused = false
+    isLoadingMedia = true
     hasMedia = true
     currentFilePath = first
     lockedMediaTitle = resolvedPreferredTitle
@@ -413,11 +427,11 @@ final class PlayerModel: MPVControllerDelegate {
     mpv.setString("sid", "auto")
     pendingLocalBilingualAutoSub = bilingualSubtitlesEnabled
 
+    mpv.setFlag("pause", false)
     mpv.command(["loadfile", first, "replace"])
     for extra in validPaths.dropFirst() {
       mpv.command(["loadfile", extra, "append"])
     }
-    mpv.setFlag("pause", false)
     if !subURLs.isEmpty {
       loadExternalSubtitles(subURLs)
     }
@@ -442,6 +456,7 @@ final class PlayerModel: MPVControllerDelegate {
 
   func togglePause() {
     guard hasMedia else { return }
+    isLoadingMedia = false
     mpv.command(["cycle", "pause"])
     showControlsTemporarily()
   }
@@ -461,8 +476,10 @@ final class PlayerModel: MPVControllerDelegate {
 
     hasMedia = false
     isPaused = true
+    isLoadingMedia = false
     isHoveringControls = false
     isHoveringSidePanel = false
+    hoveredVideoEdge = .none
     activePanel = .none
     title = ""
     lockedMediaTitle = nil
@@ -501,8 +518,10 @@ final class PlayerModel: MPVControllerDelegate {
       mpv.command(["stop"])
       hasMedia = false
       isPaused = true
+      isLoadingMedia = false
       isHoveringControls = false
       isHoveringSidePanel = false
+      hoveredVideoEdge = .none
       activePanel = .none
       title = ""
       lockedMediaTitle = nil
@@ -550,6 +569,9 @@ final class PlayerModel: MPVControllerDelegate {
     let clamped = max(0, min(100, newVolume))
     volume = clamped
     mpv.setDouble("volume", clamped)
+    if clamped > 0 && isMuted {
+      mpv.setFlag("mute", false)
+    }
     showControlsTemporarily()
   }
 
@@ -641,6 +663,7 @@ final class PlayerModel: MPVControllerDelegate {
       let wasPlaying = hasMedia
       hasMedia = !idle
       if idle {
+        isLoadingMedia = false
         primarySubText = ""
         secondarySubText = ""
       }
@@ -768,6 +791,7 @@ final class PlayerModel: MPVControllerDelegate {
   }
 
   func mpvDidLoadFile() {
+    isLoadingMedia = false
     hasMedia = true
     recordCurrentFileInHistory(forceSave: true)
     guard let currentPath = currentFilePath,
@@ -791,6 +815,7 @@ final class PlayerModel: MPVControllerDelegate {
   }
 
   func mpvDidEndFile(reason: mpv_end_file_reason) {
+    isLoadingMedia = false
     if reason == MPV_END_FILE_REASON_ERROR {
       Log.error("Playback ended with error")
       showOSD(icon: "exclamationmark.triangle", text: "无法加载媒体文件")
