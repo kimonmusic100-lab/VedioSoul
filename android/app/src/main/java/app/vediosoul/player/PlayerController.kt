@@ -27,11 +27,26 @@ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import app.vediosoul.data.HistoryStore
 import app.vediosoul.data.SettingsStore
 import app.vediosoul.data.VideoItem
+import app.vediosoul.plugins.PluginManager
+import app.vediosoul.plugins.PluginResolvedPlayback
+import app.vediosoul.plugins.PluginVideoItem
 import app.vediosoul.util.TimeFormat
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+
+data class PluginPlayback(
+    val pluginId: String,
+    val pluginName: String,
+    val video: PluginVideoItem?,
+    val canonicalURL: String,
+    val playback: PluginResolvedPlayback,
+    val startPositionMs: Long = 0L,
+)
 
 data class PlayerSession(
     val videos: List<VideoItem>,
     val startIndex: Int,
+    val pluginPlayback: PluginPlayback? = null,
 )
 
 enum class ResizeMode(val label: String) {
@@ -67,10 +82,21 @@ class PlayerController(
     session: PlayerSession,
     val settings: SettingsStore,
     private val history: HistoryStore,
+    private val pluginManager: PluginManager? = null,
 ) {
+    private val pluginPlayback: PluginPlayback? = session.pluginPlayback
     private val trackSelector = DefaultTrackSelector(context)
+    private val httpDataSourceFactory: DefaultHttpDataSource.Factory = DefaultHttpDataSource.Factory()
+        .setUserAgent(session.pluginPlayback?.playback?.userAgent ?: "VedioSoul/0.2.0")
+        .setAllowCrossProtocolRedirects(true)
+        .apply {
+            session.pluginPlayback?.playback?.referrer?.takeIf { it.isNotBlank() }?.let { ref ->
+                setDefaultRequestProperties(mapOf("Referer" to ref))
+            }
+        }
     val player: ExoPlayer = ExoPlayer.Builder(context)
         .setTrackSelector(trackSelector)
+        .setMediaSourceFactory(DefaultMediaSourceFactory(httpDataSourceFactory))
         .build()
 
     val playlist = mutableStateListOf<VideoItem>().apply { addAll(session.videos) }
@@ -217,9 +243,13 @@ class PlayerController(
         })
 
         val items = playlist.map { buildMediaItem(it) }
-        val startPos = this@PlayerController.current?.let { video ->
-            if (settings.autoResume) history.resumePosition(video.key) else 0L
-        } ?: 0L
+        val startPos = if (pluginPlayback != null) {
+            pluginPlayback.startPositionMs
+        } else {
+            this@PlayerController.current?.let { video ->
+                if (settings.autoResume) history.resumePosition(video.key) else 0L
+            } ?: 0L
+        }
         if (items.isNotEmpty()) {
             player.setMediaItems(items, session.startIndex.coerceIn(0, items.size - 1), startPos)
             player.prepare()
@@ -239,6 +269,10 @@ class PlayerController(
                     .setArtist(video.bucket)
                     .build()
             )
+        val uriText = video.uri.toString().lowercase()
+        if (uriText.contains(".m3u8")) {
+            builder.setMimeType(MimeTypes.APPLICATION_M3U8)
+        }
         val subs = externalSubtitles[video.key].orEmpty()
         if (subs.isNotEmpty()) {
             builder.setSubtitleConfigurations(subs.map { uri ->
@@ -662,8 +696,22 @@ class PlayerController(
     }
 
     private fun saveProgress(position: Long) {
-        val video = current ?: return
         val dur = if (durationMs > 0) durationMs else player.duration.coerceAtLeast(0L)
+        val pb = pluginPlayback
+        if (pb != null) {
+            if (dur > 0 && position > 0) {
+                pluginManager?.recordPluginPlayback(
+                    pluginId = pb.pluginId,
+                    video = pb.video,
+                    fallbackTitle = pb.video?.title ?: pb.canonicalURL,
+                    canonicalURL = pb.canonicalURL,
+                    positionSec = position.coerceAtMost(dur) / 1000.0,
+                    durationSec = dur / 1000.0,
+                )
+            }
+            return
+        }
+        val video = current ?: return
         if (dur > 0 && position > 0) {
             history.upsert(video.key, video.title, dur, position.coerceAtMost(dur), video.bucket)
         }

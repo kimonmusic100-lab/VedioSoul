@@ -29,6 +29,11 @@ import androidx.core.content.ContextCompat
 import app.vediosoul.data.HistoryItem
 import app.vediosoul.data.VideoItem
 import app.vediosoul.player.PlayerSession
+import app.vediosoul.player.PluginPlayback
+import app.vediosoul.plugins.InstalledPlugin
+import app.vediosoul.plugins.PluginResolvedPlayback
+import app.vediosoul.plugins.PluginVideoItem
+import app.vediosoul.ui.screens.ChannelScreen
 import app.vediosoul.ui.screens.HomeScreen
 import app.vediosoul.ui.screens.PlayerScreen
 import app.vediosoul.ui.theme.VedioSoulTheme
@@ -114,6 +119,7 @@ private fun AppRoot(
     val app = context.applicationContext as VedioSoulApp
     val scope = rememberCoroutineScope()
     var session by remember { mutableStateOf<PlayerSession?>(null) }
+    var channelPluginId by remember { mutableStateOf<String?>(null) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -193,28 +199,73 @@ private fun AppRoot(
         }
     }
 
+    fun openPluginPlayback(
+        plugin: InstalledPlugin,
+        video: PluginVideoItem,
+        resolved: PluginResolvedPlayback,
+        uri: Uri,
+        startMs: Long,
+    ) {
+        val pluginName = plugin.manifest.effectiveBrand.displayName
+        val title = resolved.title?.takeIf { it.isNotBlank() }
+            ?: video.title.takeIf { it.isNotBlank() }
+            ?: pluginName
+        val item = VideoItem(uri = uri, title = title, bucket = pluginName)
+        val canonical = video.canonicalURL.takeIf { it.isNotBlank() }
+            ?: video.id.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+            ?: ""
+        session = PlayerSession(
+            videos = listOf(item),
+            startIndex = 0,
+            pluginPlayback = PluginPlayback(
+                pluginId = plugin.id,
+                pluginName = pluginName,
+                video = video,
+                canonicalURL = canonical,
+                playback = resolved,
+                startPositionMs = startMs,
+            ),
+        )
+    }
+
     LaunchedEffect(pendingUri) {
         val uri = pendingUri ?: return@LaunchedEffect
         onPendingHandled()
         val item = app.library.describeUri(uri)
+        channelPluginId = null
         session = PlayerSession(listOf(item), 0)
     }
 
     Box(Modifier.fillMaxSize()) {
         val active = session
-        if (active == null) {
-            HomeScreen(
-                onOpenVideos = { openVideosLauncher.launch(arrayOf("video/*")) },
-                onOpenFolder = { openFolderLauncher.launch(null) },
-                onPlayVideo = { playVideo(it) },
-                onPlayHistory = { playHistory(it) },
-            )
-        } else {
+        if (active != null) {
             PlayerScreen(
                 session = active,
                 isInPip = isInPip,
                 onBack = { session = null },
                 onEnterPip = onEnterPip,
+                backLabel = if (channelPluginId != null) {
+                    active.pluginPlayback?.pluginName ?: "首页"
+                } else "首页",
+            )
+        } else if (channelPluginId != null) {
+            ChannelScreen(
+                pluginId = channelPluginId!!,
+                onBack = { channelPluginId = null },
+                onPlayPluginPlayback = { plugin, video, resolved, uri, startMs ->
+                    openPluginPlayback(plugin, video, resolved, uri, startMs)
+                },
+            )
+        } else {
+            HomeScreen(
+                onOpenVideos = { openVideosLauncher.launch(arrayOf("video/*")) },
+                onOpenFolder = { openFolderLauncher.launch(null) },
+                onPlayVideo = { playVideo(it) },
+                onPlayHistory = { playHistory(it) },
+                onOpenChannel = { id -> channelPluginId = id },
+                onPlayPluginPlayback = { plugin, video, resolved, uri, startMs ->
+                    openPluginPlayback(plugin, video, resolved, uri, startMs)
+                },
             )
         }
     }

@@ -111,9 +111,10 @@ VedioSoul 通过标准输入向 `executable` 传入单行 JSON，并从标准输
 - 播放器：单行悬浮控制胶囊、能量渐变进度条、倍速、旋转 90°、适应 / 填充 / 裁剪、画中画、同目录播放列表、循环与睡眠定时、手势（双击快进快退、滑动进度 / 亮度 / 音量、双指缩放平移）、外挂字幕（SRT / VTT / ASS / SSA / TTML 中常用格式）与内嵌音轨 / 字幕切换。
 - 播放历史、断点续播与「继续观看」、历史搜索与清空。
 - 设置：外观、自动续播、自动下一集、屏幕常亮、双击跳转秒数、手势开关、字幕字号。
+- 完整本地插件框架：支持导入 `.zip` / 文件夹、启用停用移除、首页 Dock 与「全部插件」面板、频道过滤 / 网格与列表切换 / 搜索 / 加载更多、插件设置与频道操作、确认弹窗（含可勾选参数）、单集动作、URL 解析入口（首页链接打开）、内嵌播放舞台、每插件独立播放历史与续播；内置 Rhino JavaScript 运行时（CommonJS，同步 `handle(request)` 协议），保持主程序法律中立与纯净体积。
 - 系统集成：文件管理器打开方式 / 分享菜单可直接播放；沉浸全屏；画中画。
 
-> Android 版保持纯净本地播放器定位，不包含 macOS 版基于 Python 可执行文件的插件协议；播放内核使用系统 MediaCodec + Media3，Release 包约 2.6 MB。
+> Android 版沿用 macOS 版 `manifest.json` 与 `listVideos / resolvePlayback / resolveURL / runAction` 协议，但插件入口需为 Android JS 脚本（macOS 桌面 Shell/Node 插件需适配移植）；播放内核使用系统 MediaCodec + Media3，Release 包约 3.2 MB。插件编写与导入说明见 [`android/README.md`](android/README.md)。
 
 构建与安装说明见 [`android/README.md`](android/README.md)：
 

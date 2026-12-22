@@ -47,6 +47,8 @@ object VsRes {
     val ArrowDown = R.drawable.ic_arrow_down
     val Sort = R.drawable.ic_sort
     val Settings = R.drawable.ic_settings
+    val MoreVert = R.drawable.ic_more_vert
+    val Globe = R.drawable.ic_public
 }
 
 @Composable

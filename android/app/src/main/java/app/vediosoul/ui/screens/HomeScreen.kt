@@ -70,6 +70,10 @@ import androidx.compose.ui.unit.sp
 import app.vediosoul.VedioSoulApp
 import app.vediosoul.data.HistoryItem
 import app.vediosoul.data.VideoItem
+import app.vediosoul.plugins.InstalledPlugin
+import app.vediosoul.plugins.PluginResolvedPlayback
+import app.vediosoul.plugins.PluginVideoItem
+import android.net.Uri
 import app.vediosoul.ui.components.EnergyFieldBackdrop
 import app.vediosoul.ui.components.GlassIconButton
 import app.vediosoul.ui.components.GlassPillButton
@@ -104,16 +108,21 @@ fun HomeScreen(
     onOpenFolder: () -> Unit,
     onPlayVideo: (VideoItem) -> Unit,
     onPlayHistory: (HistoryItem) -> Unit,
+    onOpenChannel: (String) -> Unit,
+    onPlayPluginPlayback: (InstalledPlugin, PluginVideoItem, PluginResolvedPlayback, Uri, Long) -> Unit,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as VedioSoulApp
     val settings = app.settings
     val history = app.history
     val library = app.library
+    val pluginManager = app.plugins
     val palette = LocalPalette.current
     val scope = rememberCoroutineScope()
 
     var sheet by remember { mutableStateOf<HomeSheet?>(null) }
+    var showAllPlugins by remember { mutableStateOf(false) }
+    var showUrlDialog by remember { mutableStateOf(false) }
     var lastSheet by remember { mutableStateOf<HomeSheet?>(null) }
     if (sheet != null) lastSheet = sheet
     var filter by remember { mutableStateOf(LibraryFilter.All) }
@@ -139,6 +148,8 @@ fun HomeScreen(
                 },
                 onOpenHistory = { sheet = HomeSheet.History },
                 onOpenSettings = { sheet = HomeSheet.Settings },
+                showUrlOpener = pluginManager.enabledUrlOpeners.isNotEmpty(),
+                onOpenUrl = { showUrlDialog = true },
             )
 
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -157,11 +168,42 @@ fun HomeScreen(
                 }
             }
 
+            HomePluginDock(
+                plugins = pluginManager.plugins,
+                onOpenChannel = onOpenChannel,
+                onOpenAll = { showAllPlugins = true },
+            )
+
             HomeBottomDock(
                 filter = filter,
                 onFilterChange = { filter = it },
                 onRefresh = { scope.launch { library.refresh() } },
                 onOpenFolder = onOpenFolder,
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showAllPlugins,
+            enter = fadeIn(tween(160)),
+            exit = fadeOut(tween(160)),
+        ) {
+            AllPluginsOverlay(
+                pluginManager = pluginManager,
+                onDismiss = { showAllPlugins = false },
+                onOpenChannel = onOpenChannel,
+                onOpenUrl = { showUrlDialog = true },
+                onManage = {
+                    showAllPlugins = false
+                    sheet = HomeSheet.Settings
+                },
+            )
+        }
+
+        if (showUrlDialog && pluginManager.enabledUrlOpeners.isNotEmpty()) {
+            PluginUrlDialog(
+                plugins = pluginManager.enabledUrlOpeners,
+                onDismiss = { showUrlDialog = false },
+                onPlay = onPlayPluginPlayback,
             )
         }
 
@@ -214,6 +256,8 @@ private fun HomeTopBar(
     onToggleTheme: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenSettings: () -> Unit,
+    showUrlOpener: Boolean,
+    onOpenUrl: () -> Unit,
 ) {
     val p = LocalPalette.current
     Row(
@@ -244,6 +288,14 @@ private fun HomeTopBar(
                 onClick = onToggleTheme,
                 filled = false,
             )
+            if (showUrlOpener) {
+                GlassIconButton(
+                    icon = VsRes.Globe,
+                    contentDescription = "通过插件打开链接",
+                    onClick = onOpenUrl,
+                    filled = false,
+                )
+            }
             GlassIconButton(
                 icon = VsRes.Folder,
                 contentDescription = "打开本地视频",
@@ -936,12 +988,17 @@ private fun SettingsPanel(
             )
             Spacer(Modifier.height(8.dp))
             Hairline()
+            Spacer(Modifier.height(14.dp))
+
+            PluginSettingsSection()
+            Spacer(Modifier.height(8.dp))
+            Hairline()
             Spacer(Modifier.height(16.dp))
 
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 VedioSoulLogoMark(26.dp)
                 Column {
-                    Text("VedioSoul 0.2.0", color = p.primaryText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text("VedioSoul 0.3.0", color = p.primaryText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     Text("Android 平板版", color = p.secondaryText, fontSize = 11.sp)
                 }
             }

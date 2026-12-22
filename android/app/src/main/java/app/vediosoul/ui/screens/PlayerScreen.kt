@@ -113,13 +113,14 @@ fun PlayerScreen(
     isInPip: Boolean,
     onBack: () -> Unit,
     onEnterPip: (Float) -> Unit,
+    backLabel: String = "首页",
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as VedioSoulApp
     val activity = context.findActivityCompat()
     val p = LocalPalette.current
     val controller = remember(session) {
-        PlayerController(context, session, app.settings, app.history)
+        PlayerController(context, session, app.settings, app.history, app.plugins)
     }
 
     DisposableEffect(controller) {
@@ -346,7 +347,7 @@ fun PlayerScreen(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             VsIcon(VsRes.ChevronLeft, "返回", size = 16.dp)
-                            Text("首页", color = p.primaryText, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                            Text(backLabel, color = p.primaryText, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                         }
                         Text(
                             text = controller.current?.title?.ifBlank { "VedioSoul" } ?: "VedioSoul",
@@ -367,14 +368,16 @@ fun PlayerScreen(
                                 else w.toFloat() / h.toFloat()
                             } else 16f / 9f
                         }
-                        GlassIconButton(
-                            icon = VsRes.Pip,
-                            contentDescription = "画中画",
-                            onClick = { onEnterPip(aspect) },
-                            modifier = Modifier.align(Alignment.CenterEnd),
-                            size = 38.dp,
-                            iconSize = 18.dp,
-                        )
+                        Box(
+                            Modifier
+                                .align(Alignment.CenterEnd)
+                                .size(38.dp)
+                                .vsGlass(CircleShape, GlassStyle.Floating, elevation = 8.dp)
+                                .tapClick { onEnterPip(aspect) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            VsIcon(VsRes.Pip, "画中画", size = 18.dp)
+                        }
                     }
 
                     if (!controller.isPlaying && !controller.isBuffering) {
