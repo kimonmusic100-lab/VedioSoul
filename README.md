@@ -4,21 +4,29 @@
 
 ## 界面预览
 
-<p align="center">
-  <img src="docs/screenshots/home.png" alt="VedioSoul 纯净首页（深/浅双色动态能量背景）" width="100%">
-</p>
-
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/screenshots/player.png" alt="沉浸播放与中英双语字幕" width="100%">
+      <img src="docs/screenshots/home.png" alt="VedioSoul 深色能量首页（默认）" width="100%">
       <br>
-      <sub>沉浸播放、液态玻璃控制栏与双语字幕</sub>
+      <sub>深色能量首页（默认）</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshots/settings.png" alt="液态玻璃设置与手势控制面板" width="100%">
+      <img src="docs/screenshots/home-light.png" alt="VedioSoul 浅色能量首页（⇧⌘T 一键切换）" width="100%">
       <br>
-      <sub>液态玻璃设置面板（音轨 / 快捷键 / 手势 / 插件）</sub>
+      <sub>浅色能量首页（<code>⇧⌘T</code> 一键切换）</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/player.png" alt="沉浸播放、两层式磨砂控制栏与双语字幕" width="100%">
+      <br>
+      <sub>沉浸播放、两层式磨砂控制栏与双语字幕</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/settings.png" alt="通透磨砂设置面板（外观 / 音轨 / 按键 / 常规 / 插件）" width="100%">
+      <br>
+      <sub>通透磨砂设置面板（外观 / 音轨 / 按键 / 常规 / 插件）</sub>
     </td>
   </tr>
 </table>
