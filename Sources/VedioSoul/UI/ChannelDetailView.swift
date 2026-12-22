@@ -24,8 +24,8 @@ struct ChannelDetailView: View {
     let isDrawerExpanded = isStageMode && model.pluginManager.isStageHistoryExpanded
     let isPanelOpen = model.pluginManager.activeChannelPanel != .none
     let currentPanel = isPanelOpen ? model.pluginManager.activeChannelPanel : renderedPanel
-    let panelShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-    let panelWidth: CGFloat = 340
+    let panelShape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+    let panelWidth: CGFloat = 344
     let activeFilter = model.pluginManager.selectedFilterID(for: pluginID)
     let activeFilterTitle = plugin.manifest.effectiveFilters.first { $0.id == activeFilter }?.title ?? sectionTitle
     let clearAction = model.pluginManager.effectiveClearAction(for: plugin)
@@ -67,14 +67,14 @@ struct ChannelDetailView: View {
 
     ZStack(alignment: .top) {
       if !plugin.manifest.usesEmbeddedPlayer {
-        ChannelAmbientBackdrop()
+        EnergyChannelBackdrop()
       }
 
       if plugin.manifest.usesEmbeddedPlayer {
         ZStack {
           if isStageMode {
             if !model.hasMedia {
-              PeacockSilkBackdrop()
+              EnergyFieldBackdrop()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .allowsHitTesting(false)
             }
@@ -82,13 +82,18 @@ struct ChannelDetailView: View {
             if model.hasMedia && !isDrawerExpanded {
               VStack {
                 Spacer()
-                ControlBar(embeddedStage: stageControls)
-                  .padding(.horizontal, 20)
-                  .padding(.bottom, 44)
-                  .offset(y: showStageControlBar ? 0 : 12)
-                  .opacity(showStageControlBar ? 1 : 0)
-                  .allowsHitTesting(showStageControlBar)
-                  .animation(.spring(response: 0.28, dampingFraction: 0.88), value: showStageControlBar)
+                HStack(spacing: 0) {
+                  Spacer(minLength: 0)
+                  ControlBar(embeddedStage: stageControls)
+                    .frame(maxWidth: 860)
+                  Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 44)
+                .offset(y: showStageControlBar ? 0 : 12)
+                .opacity(showStageControlBar ? 1 : 0)
+                .allowsHitTesting(showStageControlBar)
+                .animation(.spring(response: 0.28, dampingFraction: 0.88), value: showStageControlBar)
               }
               .zIndex(5)
             }
@@ -105,7 +110,7 @@ struct ChannelDetailView: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Theme.secondaryText)
                     .frame(width: 48, height: 22)
-                    .peacockGlass(Capsule(style: .continuous))
+                    .energySurface(Capsule(style: .continuous), style: .floating)
                     .overlay(
                       Capsule(style: .continuous)
                         .stroke(Theme.surfaceBorder, lineWidth: 1)
@@ -165,7 +170,7 @@ struct ChannelDetailView: View {
                   .padding(.horizontal, 28)
                   .padding(.top, 16)
                   .frame(maxWidth: .infinity, maxHeight: .infinity)
-                  .background(Theme.peacockDeep.opacity(0.95))
+                  .energySurface(Rectangle(), style: .panel)
                   .overlay(alignment: .top) {
                     Rectangle()
                       .fill(Theme.surfaceBorder)
@@ -179,41 +184,19 @@ struct ChannelDetailView: View {
             }
             .zIndex(6)
           } else {
-            ChannelAmbientBackdrop()
+            EnergyChannelBackdrop()
 
-            ScrollView(.vertical, showsIndicators: true) {
-              VStack(alignment: .leading, spacing: 14) {
-                let displayCount = isSearching ? filteredVideos.count : (feed.totalCount ?? filteredVideos.count)
-                sectionToolbar(
-                  title: isSearching ? "筛选结果" : activeFilterTitle,
-                  countText: "共 \(displayCount) 个视频",
-                  pluginID: pluginID,
-                  layout: layout,
-                  clearAction: nil
-                )
-
-                if feed.isLoading && feed.videos.isEmpty {
-                  listOnlySkeletonView(layout: layout)
-                } else if feed.videos.isEmpty, let error = feed.errorMessage {
-                  errorStateView(message: error, pluginID: pluginID, brandName: brand.displayName)
-                } else if feed.videos.isEmpty {
-                  emptyFeedView(pluginID: pluginID, statusText: "暂无\(activeFilterTitle)视频")
-                } else if filteredVideos.isEmpty {
-                  emptySearchView(pluginID: pluginID)
-                } else {
-                  videoCollectionView(
-                    videos: filteredVideos,
-                    layout: layout,
-                    brand: brand,
-                    pluginID: pluginID,
-                    runningActionKey: runningActionKey
-                  )
-                }
-              }
-              .padding(.horizontal, 32)
-              .padding(.top, topBarHeight + 8)
-              .padding(.bottom, 36)
-            }
+            listOnlyFeedScrollView(
+              pluginID: pluginID,
+              brand: brand,
+              feed: feed,
+              filteredVideos: filteredVideos,
+              isSearching: isSearching,
+              activeFilterTitle: activeFilterTitle,
+              layout: layout,
+              runningActionKey: runningActionKey,
+              topPadding: topBarHeight + 8
+            )
           }
 
           VStack(spacing: 0) {
@@ -231,40 +214,18 @@ struct ChannelDetailView: View {
           topBar(pluginID: pluginID, brand: brand, feed: feed)
 
           if isListOnlyMode {
-          ScrollView(.vertical, showsIndicators: true) {
-            VStack(alignment: .leading, spacing: 14) {
-              let displayCount = isSearching ? filteredVideos.count : (feed.totalCount ?? filteredVideos.count)
-              sectionToolbar(
-                title: isSearching ? "筛选结果" : activeFilterTitle,
-                countText: "共 \(displayCount) 个视频",
-                pluginID: pluginID,
-                layout: layout,
-                clearAction: nil
-              )
-
-              if feed.isLoading && feed.videos.isEmpty {
-                listOnlySkeletonView(layout: layout)
-              } else if feed.videos.isEmpty, let error = feed.errorMessage {
-                errorStateView(message: error, pluginID: pluginID, brandName: brand.displayName)
-              } else if feed.videos.isEmpty {
-                emptyFeedView(pluginID: pluginID, statusText: "暂无\(activeFilterTitle)视频")
-              } else if filteredVideos.isEmpty {
-                emptySearchView(pluginID: pluginID)
-              } else {
-                videoCollectionView(
-                  videos: filteredVideos,
-                  layout: layout,
-                  brand: brand,
-                  pluginID: pluginID,
-                  runningActionKey: runningActionKey
-                )
-              }
-            }
-            .padding(.horizontal, 32)
-            .padding(.top, 20)
-            .padding(.bottom, 36)
-          }
-        } else {
+            listOnlyFeedScrollView(
+              pluginID: pluginID,
+              brand: brand,
+              feed: feed,
+              filteredVideos: filteredVideos,
+              isSearching: isSearching,
+              activeFilterTitle: activeFilterTitle,
+              layout: layout,
+              runningActionKey: runningActionKey,
+              topPadding: 20
+            )
+          } else {
           ScrollView(.vertical, showsIndicators: true) {
             VStack(alignment: .leading, spacing: 26) {
               if feed.isLoading && feed.videos.isEmpty {
@@ -366,12 +327,12 @@ struct ChannelDetailView: View {
         }
         .frame(width: panelWidth)
         .frame(maxHeight: .infinity)
-        .peacockGlass(panelShape)
+        .energySurface(panelShape, style: .panel)
         .clipShape(panelShape)
         .overlay(
           panelShape.stroke(Theme.surfaceBorder, lineWidth: 1)
         )
-        .shadow(color: Color(hex: 0x0A1518).opacity(0.45), radius: 18, x: 0, y: 8)
+        .shadow(color: Theme.shadowColor, radius: 22, x: 0, y: 10)
         .padding(.top, model.isFullscreen ? 14 : 38)
         .padding(.bottom, 14)
         .padding(.trailing, 14)
@@ -497,16 +458,16 @@ struct ChannelDetailView: View {
         VStack(spacing: 0) {
           ForEach(0..<6, id: \.self) { idx in
             HStack(spacing: 14) {
-              RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(Theme.silk.opacity(0.09))
+              RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Theme.surfaceHigh)
                 .frame(width: 112, height: 63)
               VStack(alignment: .leading, spacing: 8) {
                 RoundedRectangle(cornerRadius: 4)
-                  .fill(Theme.silk.opacity(0.09))
+                  .fill(Theme.surfaceHigh)
                   .frame(maxWidth: 320)
                   .frame(height: 14)
                 RoundedRectangle(cornerRadius: 4)
-                  .fill(Theme.silk.opacity(0.06))
+                  .fill(Theme.surface)
                   .frame(width: 180, height: 11)
               }
               Spacer()
@@ -528,14 +489,14 @@ struct ChannelDetailView: View {
         ) {
           ForEach(0..<8, id: \.self) { _ in
             VStack(alignment: .leading, spacing: 8) {
-              RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Theme.silk.opacity(0.09))
+              RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Theme.surfaceHigh)
                 .aspectRatio(16 / 9, contentMode: .fit)
               RoundedRectangle(cornerRadius: 4)
-                .fill(Theme.silk.opacity(0.09))
+                .fill(Theme.surfaceHigh)
                 .frame(height: 14)
               RoundedRectangle(cornerRadius: 4)
-                .fill(Theme.silk.opacity(0.06))
+                .fill(Theme.surface)
                 .frame(width: 140, height: 11)
             }
           }
@@ -606,16 +567,16 @@ struct ChannelDetailView: View {
           .pointerCursor()
           .help("清空并收起")
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 12)
         .padding(.vertical, 5)
-        .frame(width: 180, height: 28)
+        .frame(width: 188, height: 28)
         .background(
-          RoundedRectangle(cornerRadius: 7, style: .continuous)
-            .fill(Theme.pillBg)
+          Capsule(style: .continuous)
+            .fill(Theme.surfaceHigh)
         )
         .overlay(
-          RoundedRectangle(cornerRadius: 7, style: .continuous)
-            .stroke(Theme.surfaceBorder, lineWidth: 1)
+          Capsule(style: .continuous)
+            .stroke(isSearchFocused ? Theme.energySky.opacity(0.55) : Theme.surfaceBorder, lineWidth: 1)
         )
         .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .trailing)))
       } else {
@@ -640,11 +601,11 @@ struct ChannelDetailView: View {
       .padding(2)
       .frame(height: 28)
       .background(
-        RoundedRectangle(cornerRadius: 7, style: .continuous)
-          .fill(Theme.pillBg)
+        Capsule(style: .continuous)
+          .fill(Theme.surfaceHigh)
       )
       .overlay(
-        RoundedRectangle(cornerRadius: 7, style: .continuous)
+        Capsule(style: .continuous)
           .stroke(Theme.surfaceBorder, lineWidth: 1)
       )
 
@@ -696,8 +657,8 @@ struct ChannelDetailView: View {
       if isStageMode && model.hasMedia {
         LinearGradient(
           colors: [
-            Color(hex: 0x102024).opacity(0.68),
-            Color(hex: 0x102024).opacity(0.22),
+            Theme.mediaScrim.opacity(0.74),
+            Theme.mediaScrim.opacity(0.24),
             Color.clear
           ],
           startPoint: .top,
@@ -708,7 +669,7 @@ struct ChannelDetailView: View {
 
         Text(model.title.isEmpty ? brand.displayName : model.title)
           .font(.system(size: 13, weight: .medium))
-          .foregroundStyle(Theme.primaryText)
+          .foregroundStyle(Theme.onMediaText)
           .lineLimit(1)
           .truncationMode(.middle)
           .padding(.horizontal, model.isFullscreen ? 120 : 96)
@@ -739,7 +700,7 @@ struct ChannelDetailView: View {
               }
             }
             .padding(3)
-            .peacockGlass(Capsule(style: .continuous))
+            .energySurface(Capsule(style: .continuous), style: .floating)
             .overlay(
               Capsule(style: .continuous)
                 .stroke(Theme.surfaceBorder, lineWidth: 1)
@@ -752,6 +713,7 @@ struct ChannelDetailView: View {
 
         Spacer(minLength: 12)
 
+        let isChannelPanelOpen = model.pluginManager.activeChannelPanel != .none
         HStack(spacing: 8) {
           ForEach(primaryActions) { action in
             let actionKey = "\(pluginID)::channel::\(action.id)"
@@ -812,13 +774,18 @@ struct ChannelDetailView: View {
           }
           .padding(.horizontal, 7)
           .padding(.vertical, 4)
-          .peacockGlass(Capsule(style: .continuous))
+          .energySurface(Capsule(style: .continuous), style: .floating)
           .overlay(
             Capsule(style: .continuous)
               .stroke(Theme.surfaceBorder, lineWidth: 1)
           )
-          .shadow(color: Color(hex: 0x0A1518).opacity(0.32), radius: 10, y: 3)
+          .shadow(color: Theme.shadowColor, radius: 12, y: 4)
         }
+        .opacity(isChannelPanelOpen ? 0 : 1)
+        .scaleEffect(isChannelPanelOpen ? 0.92 : 1.0, anchor: .trailing)
+        .offset(x: isChannelPanelOpen ? 10 : 0)
+        .allowsHitTesting(!isChannelPanelOpen)
+        .animation(.spring(response: 0.30, dampingFraction: 0.86), value: isChannelPanelOpen)
         .onHover { hovering in
           model.setHoveringControls(hovering)
         }
@@ -848,10 +815,10 @@ struct ChannelDetailView: View {
         Text(brand.wordmark)
           .font(.system(size: 13, weight: .black, design: .rounded))
           .foregroundStyle(.white)
-          .padding(.horizontal, 8)
-          .padding(.vertical, 3)
+          .padding(.horizontal, 9)
+          .padding(.vertical, 3.5)
           .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
+            Capsule(style: .continuous)
               .fill(Color(hex: brand.primaryHex))
           )
 
@@ -859,14 +826,14 @@ struct ChannelDetailView: View {
            !status.isEmpty {
           HStack(spacing: 5) {
             Circle()
-              .fill(Theme.silk.opacity(0.75))
+              .fill(Theme.accent.opacity(0.85))
               .frame(width: 5, height: 5)
             Text(status)
               .font(.caption2)
               .foregroundStyle(Theme.secondaryText)
               .lineLimit(1)
           }
-          .padding(.horizontal, 8)
+          .padding(.horizontal, 9)
           .padding(.vertical, 4)
           .background(Capsule(style: .continuous).fill(Theme.pillBg))
           .overlay(Capsule(style: .continuous).stroke(Theme.surfaceBorder, lineWidth: 1))
@@ -906,11 +873,11 @@ struct ChannelDetailView: View {
               .foregroundStyle(Theme.secondaryText)
               .frame(width: 28, height: 28)
               .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                Circle()
                   .fill(Theme.pillBg)
               )
               .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                Circle()
                   .stroke(Theme.surfaceBorder, lineWidth: 1)
               )
           }
@@ -984,7 +951,7 @@ struct ChannelDetailView: View {
         .frame(height: 38)
       }
     }
-    .peacockGlass(Rectangle())
+    .energySurface(Rectangle(), style: .bar)
     .overlay(alignment: .bottom) {
       Rectangle()
         .fill(Theme.surfaceBorder)
@@ -992,61 +959,60 @@ struct ChannelDetailView: View {
     }
   }
 
-  private func skeletonView(layout: PluginFeedLayout) -> some View {
-    VStack(alignment: .leading, spacing: 26) {
-      RoundedRectangle(cornerRadius: 16, style: .continuous)
-        .fill(Theme.silk.opacity(0.09))
-        .frame(height: 276)
-        .overlay(ProgressView().controlSize(.regular).colorScheme(.dark))
+  private func listOnlyFeedScrollView(
+    pluginID: String,
+    brand: PluginBrand,
+    feed: PluginManager.FeedState,
+    filteredVideos: [PluginVideoItem],
+    isSearching: Bool,
+    activeFilterTitle: String,
+    layout: PluginFeedLayout,
+    runningActionKey: String?,
+    topPadding: CGFloat
+  ) -> some View {
+    ScrollView(.vertical, showsIndicators: true) {
+      VStack(alignment: .leading, spacing: 14) {
+        let displayCount = isSearching ? filteredVideos.count : (feed.totalCount ?? filteredVideos.count)
+        sectionToolbar(
+          title: isSearching ? "筛选结果" : activeFilterTitle,
+          countText: "共 \(displayCount) 个视频",
+          pluginID: pluginID,
+          layout: layout,
+          clearAction: nil
+        )
 
-      if layout == .list {
-        VStack(spacing: 0) {
-          ForEach(0..<5, id: \.self) { idx in
-            HStack(spacing: 14) {
-              RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(Theme.silk.opacity(0.09))
-                .frame(width: 112, height: 63)
-              VStack(alignment: .leading, spacing: 8) {
-                RoundedRectangle(cornerRadius: 4)
-                  .fill(Theme.silk.opacity(0.09))
-                  .frame(maxWidth: 320)
-                  .frame(height: 14)
-                RoundedRectangle(cornerRadius: 4)
-                  .fill(Theme.silk.opacity(0.06))
-                  .frame(width: 180, height: 11)
-              }
-              Spacer()
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            if idx < 4 {
-              Rectangle()
-                .fill(Theme.surfaceBorder.opacity(0.45))
-                .frame(height: 1)
-                .padding(.horizontal, 12)
-            }
-          }
-        }
-      } else {
-        LazyVGrid(
-          columns: [GridItem(.adaptive(minimum: 225, maximum: 300), spacing: 18)],
-          spacing: 22
-        ) {
-          ForEach(0..<8, id: \.self) { _ in
-            VStack(alignment: .leading, spacing: 8) {
-              RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Theme.silk.opacity(0.09))
-                .aspectRatio(16 / 9, contentMode: .fit)
-              RoundedRectangle(cornerRadius: 4)
-                .fill(Theme.silk.opacity(0.09))
-                .frame(height: 14)
-              RoundedRectangle(cornerRadius: 4)
-                .fill(Theme.silk.opacity(0.06))
-                .frame(width: 140, height: 11)
-            }
-          }
+        if feed.isLoading && feed.videos.isEmpty {
+          listOnlySkeletonView(layout: layout)
+        } else if feed.videos.isEmpty, let error = feed.errorMessage {
+          errorStateView(message: error, pluginID: pluginID, brandName: brand.displayName)
+        } else if feed.videos.isEmpty {
+          emptyFeedView(pluginID: pluginID, statusText: "暂无\(activeFilterTitle)视频")
+        } else if filteredVideos.isEmpty {
+          emptySearchView(pluginID: pluginID)
+        } else {
+          videoCollectionView(
+            videos: filteredVideos,
+            layout: layout,
+            brand: brand,
+            pluginID: pluginID,
+            runningActionKey: runningActionKey
+          )
         }
       }
+      .padding(.horizontal, 32)
+      .padding(.top, topPadding)
+      .padding(.bottom, 36)
+    }
+  }
+
+  private func skeletonView(layout: PluginFeedLayout) -> some View {
+    VStack(alignment: .leading, spacing: 26) {
+      RoundedRectangle(cornerRadius: 20, style: .continuous)
+        .fill(Theme.surface)
+        .frame(height: 276)
+        .overlay(ProgressView().controlSize(.regular))
+
+      listOnlySkeletonView(layout: layout)
     }
   }
 
@@ -1063,18 +1029,18 @@ struct ChannelDetailView: View {
         .foregroundStyle(Theme.secondaryText)
         .multilineTextAlignment(.center)
         .frame(maxWidth: 420)
-      MonochromeActionButton(title: "重新加载") {
+      EnergyActionButton(title: "重新加载") {
         model.pluginManager.refresh(pluginID: pluginID)
       }
     }
     .frame(maxWidth: .infinity)
     .padding(.vertical, 64)
     .background(
-      RoundedRectangle(cornerRadius: 14, style: .continuous)
-        .fill(Theme.peacockSurface.opacity(0.65))
+      RoundedRectangle(cornerRadius: 18, style: .continuous)
+        .fill(Theme.surfaceLow)
     )
     .overlay(
-      RoundedRectangle(cornerRadius: 14, style: .continuous)
+      RoundedRectangle(cornerRadius: 18, style: .continuous)
         .stroke(Theme.surfaceBorder, lineWidth: 1)
     )
   }
@@ -1087,7 +1053,7 @@ struct ChannelDetailView: View {
       Text(statusText?.isEmpty == false ? statusText! : "暂无视频内容")
         .font(.callout)
         .foregroundStyle(Theme.secondaryText)
-      MonochromeActionButton(title: "刷新") {
+      EnergyActionButton(title: "刷新") {
         model.pluginManager.refresh(pluginID: pluginID)
       }
     }
@@ -1103,7 +1069,7 @@ struct ChannelDetailView: View {
       Text("当前列表中没有匹配的视频")
         .font(.callout)
         .foregroundStyle(Theme.secondaryText)
-      MonochromeActionButton(title: "清除筛选") {
+      EnergyActionButton(title: "清除筛选") {
         model.pluginManager.setSearchQuery("", for: pluginID)
       }
     }
@@ -1116,14 +1082,14 @@ struct ChannelDetailView: View {
       Spacer()
       if isLoadingMore {
         HStack(spacing: 8) {
-          ProgressView().controlSize(.small).colorScheme(.dark)
+          ProgressView().controlSize(.small)
           Text("正在加载更多…")
             .font(.caption)
             .foregroundStyle(Theme.secondaryText)
         }
         .padding(.vertical, 8)
       } else {
-        MonochromeActionButton(title: "加载更多") {
+        EnergyActionButton(title: "加载更多") {
           model.pluginManager.loadMore(pluginID: pluginID)
         }
       }
@@ -1154,7 +1120,7 @@ private struct HeroVideoBanner: View {
   }
 
   var body: some View {
-    let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+    let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
     let brandColor = Color(hex: brand.primaryHex)
 
     ZStack(alignment: .bottomLeading) {
@@ -1167,9 +1133,9 @@ private struct HeroVideoBanner: View {
 
           LinearGradient(
             colors: [
-              Color(hex: 0x102125).opacity(0.92),
-              Color(hex: 0x102125).opacity(0.64),
-              Color(hex: 0x102125).opacity(0.18)
+              Theme.mediaScrim.opacity(0.92),
+              Theme.mediaScrim.opacity(0.64),
+              Theme.mediaScrim.opacity(0.18)
             ],
             startPoint: .leading,
             endPoint: .trailing
@@ -1177,7 +1143,7 @@ private struct HeroVideoBanner: View {
 
           LinearGradient(
             colors: [
-              Color(hex: 0x102125).opacity(0.86),
+              Theme.mediaScrim.opacity(0.86),
               Color.clear
             ],
             startPoint: .bottom,
@@ -1195,36 +1161,36 @@ private struct HeroVideoBanner: View {
             Circle().fill(brandColor).frame(width: 6, height: 6)
             Text("最新内容")
               .font(.caption2.weight(.semibold))
-              .foregroundStyle(Theme.primaryText)
+              .foregroundStyle(Theme.onMediaText)
           }
-          .padding(.horizontal, 8)
-          .padding(.vertical, 3)
-          .background(Color(hex: 0x122327).opacity(0.70), in: Capsule())
+          .padding(.horizontal, 9)
+          .padding(.vertical, 3.5)
+          .background(Theme.mediaScrim.opacity(0.72), in: Capsule())
 
           if let badge = video.badge, !badge.isEmpty {
             Text(badge)
               .font(.caption2.weight(.medium))
-              .foregroundStyle(Theme.silkBright)
-              .padding(.horizontal, 8)
-              .padding(.vertical, 3)
-              .background(Color(hex: 0x122327).opacity(0.78), in: Capsule())
-              .overlay(Capsule().stroke(Theme.silk.opacity(0.28), lineWidth: 1))
+              .foregroundStyle(Theme.onMediaText)
+              .padding(.horizontal, 9)
+              .padding(.vertical, 3.5)
+              .background(Theme.mediaScrim.opacity(0.78), in: Capsule())
+              .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 1))
           }
 
           if let context = video.context {
             Text(context)
               .font(.caption2)
-              .foregroundStyle(Theme.secondaryText)
-              .padding(.horizontal, 8)
-              .padding(.vertical, 3)
-              .background(Theme.silk.opacity(0.14), in: Capsule())
+              .foregroundStyle(Theme.onMediaSecondary)
+              .padding(.horizontal, 9)
+              .padding(.vertical, 3.5)
+              .background(Color.white.opacity(0.14), in: Capsule())
           }
         }
         .allowsHitTesting(false)
 
         Text(video.title)
           .font(.title2.weight(.bold))
-          .foregroundStyle(Theme.silkBright)
+          .foregroundStyle(Theme.onMediaText)
           .lineLimit(2)
           .frame(maxWidth: 620, alignment: .leading)
           .allowsHitTesting(false)
@@ -1232,20 +1198,20 @@ private struct HeroVideoBanner: View {
         HStack(spacing: 8) {
           Text(video.resolvedPresenter)
             .font(.callout.weight(.medium))
-            .foregroundStyle(Theme.primaryText)
+            .foregroundStyle(Theme.onMediaText)
           if let dur = video.duration, dur > 0 {
             Text("·")
             Text(TimeFormat.string(from: dur)).monospacedDigit()
           }
         }
         .font(.caption)
-        .foregroundStyle(Theme.secondaryText)
+        .foregroundStyle(Theme.onMediaSecondary)
         .allowsHitTesting(false)
 
         if let summary = video.summary {
           Text(summary)
             .font(.caption)
-            .foregroundStyle(Theme.silkBright.opacity(0.80))
+            .foregroundStyle(Theme.onMediaSecondary)
             .lineLimit(2)
             .frame(maxWidth: 580, alignment: .leading)
             .allowsHitTesting(false)
@@ -1255,17 +1221,17 @@ private struct HeroVideoBanner: View {
           Button(action: onPlay) {
             HStack(spacing: 7) {
               if isResolving {
-                ProgressView().controlSize(.small)
+                ProgressView().controlSize(.small).colorScheme(.light)
               } else {
                 Image(systemName: "play.fill").font(.system(size: 11))
               }
               Text(playButtonTitle)
                 .font(.callout.weight(.semibold))
             }
-            .foregroundStyle(Theme.inkOnSilk)
+            .foregroundStyle(Color(hex: 0x0D0E12))
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
-            .background(Theme.silk, in: Capsule())
+            .background(Color(hex: 0xF1F3F4), in: Capsule())
             .contentShape(Capsule())
           }
           .buttonStyle(SnappyButtonStyle())
@@ -1286,11 +1252,11 @@ private struct HeroVideoBanner: View {
                 Text(action.title)
                   .font(.callout.weight(.medium))
               }
-              .foregroundStyle(Theme.primaryText)
+              .foregroundStyle(Theme.onMediaText)
               .padding(.horizontal, 14)
               .padding(.vertical, 8)
-              .peacockGlass(Capsule(style: .continuous))
-              .overlay(Capsule(style: .continuous).stroke(Theme.surfaceBorder, lineWidth: 1))
+              .background(Theme.mediaScrim.opacity(0.65), in: Capsule(style: .continuous))
+              .overlay(Capsule(style: .continuous).stroke(Color.white.opacity(0.24), lineWidth: 1))
               .contentShape(Capsule(style: .continuous))
             }
             .buttonStyle(SnappyButtonStyle())
@@ -1301,10 +1267,10 @@ private struct HeroVideoBanner: View {
           ForEach((video.topics ?? []).prefix(3), id: \.self) { topic in
             Text(topic)
               .font(.caption2)
-              .foregroundStyle(Theme.secondaryText)
+              .foregroundStyle(Theme.onMediaSecondary)
               .padding(.horizontal, 9)
               .padding(.vertical, 4)
-              .background(Theme.silk.opacity(0.14), in: Capsule())
+              .background(Color.white.opacity(0.14), in: Capsule())
               .allowsHitTesting(false)
           }
         }
@@ -1315,29 +1281,11 @@ private struct HeroVideoBanner: View {
     .frame(height: 276)
     .clipShape(shape)
     .overlay(
-      shape.stroke(isHovered ? Theme.silk.opacity(0.45) : Theme.surfaceBorder, lineWidth: 1)
+      shape.stroke(isHovered ? Theme.surfaceBorderStrong : Theme.surfaceBorder, lineWidth: 1)
     )
-    .shadow(color: Color(hex: 0x0A1518).opacity(0.42), radius: 16, y: 6)
+    .shadow(color: Theme.shadowColor, radius: 18, y: 8)
     .onHover { isHovered = $0 }
-    .contextMenu {
-      Button("播放") {
-        onPlay()
-      }
-      if !itemActions.isEmpty {
-        Divider()
-        ForEach(itemActions) { action in
-          Button(role: action.destructive == true ? .destructive : nil) {
-            onAction(action)
-          } label: {
-            if let icon = action.icon, !icon.isEmpty {
-              Label(action.title, systemImage: icon)
-            } else {
-              Text(action.title)
-            }
-          }
-        }
-      }
-    }
+    .pluginVideoContextMenu(itemActions: itemActions, onPlay: onPlay, onAction: onAction)
   }
 
   private var playButtonTitle: String {
@@ -1367,7 +1315,7 @@ private struct PluginVideoCard: View {
   }
 
   var body: some View {
-    let thumbShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+    let thumbShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
 
     VStack(alignment: .leading, spacing: 9) {
       ZStack(alignment: .topTrailing) {
@@ -1377,19 +1325,19 @@ private struct PluginVideoCard: View {
               .aspectRatio(16 / 9, contentMode: .fill)
 
             if isHovered || isResolving {
-              Color(hex: 0x102125).opacity(0.36)
+              Theme.mediaScrim.opacity(0.40)
               ZStack {
                 Circle()
                   .fill(Color.clear)
                   .frame(width: 42, height: 42)
-                  .peacockGlass(Circle())
-                  .overlay(Circle().stroke(Theme.silk.opacity(0.35), lineWidth: 1))
+                  .energySurface(Circle(), style: .floating)
+                  .overlay(Circle().stroke(Theme.surfaceBorderStrong, lineWidth: 1))
                 if isResolving {
-                  ProgressView().controlSize(.small).colorScheme(.dark)
+                  ProgressView().controlSize(.small)
                 } else {
                   Image(systemName: "play.fill")
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.silkBright)
+                    .foregroundStyle(Theme.brightText)
                     .offset(x: 1)
                 }
               }
@@ -1401,12 +1349,12 @@ private struct PluginVideoCard: View {
                 HStack {
                   Text(badge)
                     .font(.caption2.weight(.medium))
-                    .foregroundStyle(Theme.silkBright)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
+                    .foregroundStyle(Theme.onMediaText)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2.5)
                     .background(
-                      Color(hex: 0x122327).opacity(0.82),
-                      in: RoundedRectangle(cornerRadius: 4, style: .continuous)
+                      Theme.mediaScrim.opacity(0.80),
+                      in: Capsule(style: .continuous)
                     )
                     .padding(8)
                   Spacer()
@@ -1422,12 +1370,12 @@ private struct PluginVideoCard: View {
                 if let dur = video.duration, dur > 0 {
                   Text(TimeFormat.string(from: dur))
                     .font(.caption2.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(Theme.silkBright)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
+                    .foregroundStyle(Theme.onMediaText)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2.5)
                     .background(
-                      Color(hex: 0x122327).opacity(0.82),
-                      in: RoundedRectangle(cornerRadius: 4, style: .continuous)
+                      Theme.mediaScrim.opacity(0.80),
+                      in: Capsule(style: .continuous)
                     )
                     .padding(8)
                 }
@@ -1438,11 +1386,18 @@ private struct PluginVideoCard: View {
               VStack {
                 Spacer()
                 GeometryReader { geo in
+                  let barWidth = geo.size.width * min(max(progress, 0), 1)
                   ZStack(alignment: .leading) {
-                    Rectangle().fill(Color(hex: 0x122327).opacity(0.65))
-                    Rectangle()
-                      .fill(historyItem?.isFinished == true ? Color(hex: brand.primaryHex) : Theme.silk)
-                      .frame(width: geo.size.width * min(max(progress, 0), 1))
+                    Rectangle().fill(Theme.mediaScrim.opacity(0.65))
+                    if historyItem?.isFinished == true {
+                      Rectangle()
+                        .fill(Color(hex: brand.primaryHex))
+                        .frame(width: barWidth)
+                    } else {
+                      Rectangle()
+                        .fill(Theme.energyBeamGradient)
+                        .frame(width: barWidth)
+                    }
                   }
                 }
                 .frame(height: 3)
@@ -1464,16 +1419,16 @@ private struct PluginVideoCard: View {
           } label: {
             Group {
               if isActionRunning {
-                ProgressView().controlSize(.mini).colorScheme(.dark)
+                ProgressView().controlSize(.mini)
               } else {
                 Image(systemName: action.icon ?? "ellipsis")
                   .font(.system(size: 12, weight: .semibold))
-                  .foregroundStyle(Theme.silkBright)
+                  .foregroundStyle(Theme.brightText)
               }
             }
             .frame(width: 28, height: 28)
-            .peacockGlass(Circle())
-            .overlay(Circle().stroke(Theme.silk.opacity(0.32), lineWidth: 1))
+            .energySurface(Circle(), style: .floating)
+            .overlay(Circle().stroke(Theme.surfaceBorderStrong, lineWidth: 1))
             .contentShape(Circle())
           }
           .buttonStyle(SnappyButtonStyle())
@@ -1486,7 +1441,7 @@ private struct PluginVideoCard: View {
       }
       .aspectRatio(16 / 9, contentMode: .fit)
       .overlay(
-        thumbShape.stroke(isHovered ? Theme.silk.opacity(0.48) : Theme.surfaceBorder, lineWidth: 1)
+        thumbShape.stroke(isHovered ? Theme.surfaceBorderStrong : Theme.surfaceBorder, lineWidth: 1)
           .allowsHitTesting(false)
       )
       .scaleEffect(isHovered ? 1.02 : 1.0)
@@ -1512,25 +1467,7 @@ private struct PluginVideoCard: View {
       .pointerCursor()
     }
     .onHover { isHovered = $0 }
-    .contextMenu {
-      Button("播放") {
-        onPlay()
-      }
-      if !itemActions.isEmpty {
-        Divider()
-        ForEach(itemActions) { action in
-          Button(role: action.destructive == true ? .destructive : nil) {
-            onAction(action)
-          } label: {
-            if let icon = action.icon, !icon.isEmpty {
-              Label(action.title, systemImage: icon)
-            } else {
-              Text(action.title)
-            }
-          }
-        }
-      }
-    }
+    .pluginVideoContextMenu(itemActions: itemActions, onPlay: onPlay, onAction: onAction)
   }
 }
 
@@ -1564,8 +1501,8 @@ private struct PluginVideoListRow: View {
   }
 
   var body: some View {
-    let thumbShape = RoundedRectangle(cornerRadius: 7, style: .continuous)
-    let rowShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+    let thumbShape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+    let rowShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
 
     HStack(spacing: 14) {
       Button(action: onPlay) {
@@ -1576,19 +1513,19 @@ private struct PluginVideoListRow: View {
               .frame(width: 112, height: 63)
 
             if isHovered || isResolving {
-              Color(hex: 0x102125).opacity(0.38)
+              Theme.mediaScrim.opacity(0.42)
               ZStack {
                 Circle()
                   .fill(Color.clear)
                   .frame(width: 26, height: 26)
-                  .peacockGlass(Circle())
-                  .overlay(Circle().stroke(Theme.silk.opacity(0.35), lineWidth: 1))
+                  .energySurface(Circle(), style: .floating)
+                  .overlay(Circle().stroke(Theme.surfaceBorderStrong, lineWidth: 1))
                 if isResolving {
-                  ProgressView().controlSize(.mini).colorScheme(.dark)
+                  ProgressView().controlSize(.mini)
                 } else {
                   Image(systemName: "play.fill")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Theme.silkBright)
+                    .foregroundStyle(Theme.brightText)
                     .offset(x: 0.5)
                 }
               }
@@ -1599,11 +1536,18 @@ private struct PluginVideoListRow: View {
               VStack {
                 Spacer()
                 GeometryReader { geo in
+                  let barWidth = geo.size.width * min(max(progress, 0), 1)
                   ZStack(alignment: .leading) {
-                    Rectangle().fill(Color(hex: 0x122327).opacity(0.65))
-                    Rectangle()
-                      .fill(historyItem?.isFinished == true ? Color(hex: brand.primaryHex) : Theme.silk)
-                      .frame(width: geo.size.width * min(max(progress, 0), 1))
+                    Rectangle().fill(Theme.mediaScrim.opacity(0.65))
+                    if historyItem?.isFinished == true {
+                      Rectangle()
+                        .fill(Color(hex: brand.primaryHex))
+                        .frame(width: barWidth)
+                    } else {
+                      Rectangle()
+                        .fill(Theme.energyBeamGradient)
+                        .frame(width: barWidth)
+                    }
                   }
                 }
                 .frame(height: 2.5)
@@ -1613,13 +1557,13 @@ private struct PluginVideoListRow: View {
           .frame(width: 112, height: 63)
           .clipShape(thumbShape)
           .overlay(
-            thumbShape.stroke(isHovered ? Theme.silk.opacity(0.45) : Theme.surfaceBorder.opacity(0.8), lineWidth: 1)
+            thumbShape.stroke(isHovered ? Theme.surfaceBorderStrong : Theme.surfaceBorder, lineWidth: 1)
           )
 
           VStack(alignment: .leading, spacing: 5) {
             Text(video.title)
               .font(.callout.weight(.medium))
-              .foregroundStyle(isHovered ? Theme.silkBright : Theme.primaryText)
+              .foregroundStyle(isHovered ? Theme.brightText : Theme.primaryText)
               .lineLimit(1)
               .truncationMode(.tail)
 
@@ -1652,11 +1596,11 @@ private struct PluginVideoListRow: View {
            !isDownloadedIcon {
           Text(badge)
             .font(.caption2.weight(.medium))
-            .foregroundStyle(Theme.silkBright)
+            .foregroundStyle(Theme.accent)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(Capsule(style: .continuous).fill(Theme.activeBadgeBg))
-            .overlay(Capsule(style: .continuous).stroke(Theme.surfaceBorder.opacity(0.7), lineWidth: 1))
+            .background(Capsule(style: .continuous).fill(Theme.energyContainer))
+            .overlay(Capsule(style: .continuous).stroke(Theme.energyContainerBorder, lineWidth: 1))
         }
 
         if let dur = video.duration, dur > 0 {
@@ -1677,7 +1621,7 @@ private struct PluginVideoListRow: View {
             helpText: action.title,
             isLoading: isRunning,
             disabled: isDisabled,
-            tint: isCompleted ? Theme.silkBright : nil,
+            tint: isCompleted ? Theme.accent : nil,
             restingOpacity: isCompleted ? (isHovered || isRunning ? 1.0 : 0.88) : (isHovered || isRunning ? 1.0 : 0.6)
           ) {
             onAction(action)
@@ -1705,7 +1649,17 @@ private struct PluginVideoListRow: View {
     .background(rowShape.fill(isHovered ? Theme.pillBg : Color.clear))
     .animation(.easeOut(duration: 0.12), value: isHovered)
     .onHover { isHovered = $0 }
-    .contextMenu {
+    .pluginVideoContextMenu(itemActions: itemActions, onPlay: onPlay, onAction: onAction)
+  }
+}
+
+private extension View {
+  func pluginVideoContextMenu(
+    itemActions: [PluginAction],
+    onPlay: @escaping () -> Void,
+    onAction: @escaping (PluginAction) -> Void
+  ) -> some View {
+    contextMenu {
       Button("播放") {
         onPlay()
       }
@@ -1739,15 +1693,15 @@ private struct ListRowActionButton: View {
   @State private var isHovered = false
 
   var body: some View {
-    let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+    let shape = Circle()
     Button(action: action) {
       Group {
         if isLoading {
-          ProgressView().controlSize(.mini).colorScheme(.dark)
+          ProgressView().controlSize(.mini)
         } else {
           Image(systemName: icon)
             .font(.system(size: 12.5))
-            .foregroundStyle(isHovered ? Theme.silkBright : (tint ?? Theme.secondaryText))
+            .foregroundStyle(isHovered ? Theme.brightText : (tint ?? Theme.secondaryText))
         }
       }
       .frame(width: 28, height: 28)
@@ -1773,14 +1727,14 @@ private struct LayoutSegmentButton: View {
   @State private var isHovered = false
 
   var body: some View {
-    let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+    let shape = Capsule(style: .continuous)
     Button(action: action) {
       Image(systemName: icon)
         .font(.system(size: 11.5, weight: active ? .semibold : .regular))
         .foregroundStyle(active ? Theme.accent : (isHovered ? Theme.primaryText : Theme.mutedIcon))
         .frame(width: 26, height: 22)
         .background(
-          shape.fill(active ? Theme.activeBadgeBg : (isHovered ? Theme.pillHoverBg.opacity(0.6) : Color.clear))
+          shape.fill(active ? Theme.energyContainer : (isHovered ? Theme.pillHoverBg.opacity(0.6) : Color.clear))
         )
         .contentShape(shape)
         .animation(.easeOut(duration: 0.12), value: active)
@@ -1803,7 +1757,7 @@ private struct PluginHistoryPanel: View {
     VStack(spacing: 0) {
       HStack {
         Text("\(brand.displayName)播放历史")
-          .font(.headline)
+          .font(.system(size: 16, weight: .semibold))
           .foregroundStyle(Theme.primaryText)
         Spacer()
         if !items.isEmpty {
@@ -1813,10 +1767,10 @@ private struct PluginHistoryPanel: View {
             Text("清空")
               .font(.caption)
               .foregroundStyle(Theme.secondaryText)
-              .padding(.horizontal, 8)
-              .padding(.vertical, 3)
-              .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Theme.pillBg))
-              .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+              .padding(.horizontal, 9)
+              .padding(.vertical, 3.5)
+              .background(Capsule(style: .continuous).fill(Theme.surfaceHigh))
+              .contentShape(Capsule(style: .continuous))
           }
           .buttonStyle(SnappyButtonStyle())
           .pointerCursor()
@@ -1838,7 +1792,9 @@ private struct PluginHistoryPanel: View {
       .padding(.horizontal, 14)
       .padding(.vertical, 12)
 
-      Divider()
+      Rectangle()
+        .fill(Theme.surfaceBorder)
+        .frame(height: 1)
 
       if items.isEmpty {
         VStack(spacing: 10) {
@@ -1876,8 +1832,8 @@ private struct PluginHistoryRowView: View {
   @State private var isHovered = false
 
   var body: some View {
-    let rowShape = RoundedRectangle(cornerRadius: 9, style: .continuous)
-    let thumbShape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+    let rowShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+    let thumbShape = RoundedRectangle(cornerRadius: 6, style: .continuous)
 
     HStack(spacing: 10) {
       Button(action: onPlay) {
@@ -1886,7 +1842,7 @@ private struct PluginHistoryRowView: View {
             .aspectRatio(16 / 9, contentMode: .fill)
             .frame(width: 68, height: 38)
             .clipShape(thumbShape)
-            .overlay(thumbShape.stroke(Theme.surfaceBorder.opacity(0.6), lineWidth: 1))
+            .overlay(thumbShape.stroke(Theme.surfaceBorder, lineWidth: 1))
 
           VStack(alignment: .leading, spacing: 3) {
             Text(item.title)
@@ -1904,11 +1860,11 @@ private struct PluginHistoryRowView: View {
                 ZStack(alignment: .leading) {
                   Capsule().fill(Theme.sliderTrack)
                   Capsule()
-                    .fill(Theme.sliderFill)
+                    .fill(Theme.energyBeamGradient)
                     .frame(width: max(4, geo.size.width * item.progress))
                 }
               }
-              .frame(height: 2)
+              .frame(height: 2.5)
             }
           }
           .frame(maxWidth: .infinity, alignment: .leading)
@@ -1956,7 +1912,7 @@ private struct PluginSettingsPanel: View {
     VStack(spacing: 0) {
       HStack {
         Text("\(brand.displayName)设置")
-          .font(.headline)
+          .font(.system(size: 16, weight: .semibold))
           .foregroundStyle(Theme.primaryText)
         Spacer()
         Button {
@@ -1976,7 +1932,9 @@ private struct PluginSettingsPanel: View {
       .padding(.horizontal, 14)
       .padding(.vertical, 12)
 
-      Divider()
+      Rectangle()
+        .fill(Theme.surfaceBorder)
+        .frame(height: 1)
 
       ScrollView {
         VStack(alignment: .leading, spacing: 14) {
@@ -1992,7 +1950,9 @@ private struct PluginSettingsPanel: View {
             }
 
             if !feed.settingsActions.isEmpty {
-              Divider().opacity(0.6)
+              Rectangle()
+                .fill(Theme.surfaceBorder)
+                .frame(height: 1)
               VStack(spacing: 6) {
                 ForEach(feed.settingsActions) { action in
                   let actionKey = "\(plugin.id)::channel::\(action.id)"
@@ -2026,12 +1986,12 @@ private struct PluginSettingsPanel: View {
           .foregroundStyle(Theme.primaryText)
         Spacer()
         HStack(spacing: 4) {
-          MonochromeChoicePill(title: "关", selected: !current) {
+          EnergyChoicePill(title: "关", selected: !current) {
             if let actionID = field.actionID, current {
               model.runPluginActionID(actionID, plugin: plugin, params: ["value": false], icon: "switch.2")
             }
           }
-          MonochromeChoicePill(title: "开", selected: current) {
+          EnergyChoicePill(title: "开", selected: current) {
             if let actionID = field.actionID, !current {
               model.runPluginActionID(actionID, plugin: plugin, params: ["value": true], icon: "switch.2")
             }
@@ -2049,17 +2009,17 @@ private struct PluginSettingsPanel: View {
           .lineLimit(2)
           .truncationMode(.middle)
           .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(.horizontal, 9)
-          .padding(.vertical, 6)
-          .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.pillBg))
+          .padding(.horizontal, 10)
+          .padding(.vertical, 7)
+          .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.surfaceHigh))
         HStack(spacing: 8) {
           if let actionID = field.actionID {
-            MonochromeActionButton(title: field.buttonTitle ?? "打开") {
+            EnergyActionButton(title: field.buttonTitle ?? "打开") {
               model.runPluginActionID(actionID, plugin: plugin, icon: "folder")
             }
           }
           if let secondaryID = field.secondaryActionID {
-            MonochromeActionButton(title: field.secondaryButtonTitle ?? "更改") {
+            EnergyActionButton(title: field.secondaryButtonTitle ?? "更改") {
               model.pickDirectoryAndRunPluginAction(actionID: secondaryID, plugin: plugin)
             }
           }
@@ -2089,25 +2049,26 @@ private struct PluginSettingsActionRow: View {
   @State private var isHovered = false
 
   var body: some View {
-    let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+    let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
     Button(action: onTrigger) {
       HStack(spacing: 8) {
         if isRunning {
-          ProgressView().controlSize(.mini).colorScheme(.dark)
+          ProgressView().controlSize(.mini)
         } else if let icon = action.icon, !icon.isEmpty {
           Image(systemName: icon)
             .font(.system(size: 12))
-            .foregroundStyle(Theme.secondaryText)
+            .foregroundStyle(action.destructive == true ? Theme.destructiveTint : Theme.secondaryText)
             .frame(width: 16)
         }
         Text(action.title)
           .font(.caption.weight(.medium))
-          .foregroundStyle(action.destructive == true ? Theme.silkWarm : Theme.primaryText)
+          .foregroundStyle(action.destructive == true ? Theme.destructiveTint : Theme.primaryText)
         Spacer()
       }
-      .padding(.horizontal, 10)
-      .padding(.vertical, 8)
-      .background(shape.fill(isHovered && !disabled ? Theme.pillHoverBg : Theme.pillBg))
+      .padding(.horizontal, 12)
+      .padding(.vertical, 8.5)
+      .background(shape.fill(isHovered && !disabled ? Theme.surfaceHover : Theme.surface))
+      .overlay(shape.stroke(Theme.surfaceBorder, lineWidth: 1))
       .contentShape(shape)
       .animation(.easeOut(duration: 0.12), value: isHovered)
     }
@@ -2139,11 +2100,11 @@ private struct PluginActionConfirmModal: View {
 
   var body: some View {
     let conf = pending.confirmation
-    let cardShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+    let cardShape = RoundedRectangle(cornerRadius: 24, style: .continuous)
     let isCheckboxDisabled = conf.checkboxDisabled == true
 
     ZStack {
-      Color(hex: 0x0C1A1D).opacity(0.58)
+      Theme.modalScrim
         .ignoresSafeArea()
         .onTapGesture {
           onCancel()
@@ -2173,7 +2134,7 @@ private struct PluginActionConfirmModal: View {
                 .foregroundStyle(
                   isCheckboxDisabled
                     ? Theme.mutedIcon
-                    : (checkboxValue ? Theme.silk : Theme.secondaryText)
+                    : (checkboxValue ? Theme.accent : Theme.secondaryText)
                 )
               Text(isCheckboxDisabled ? "\(checkboxTitle)（未下载）" : checkboxTitle)
                 .font(.callout)
@@ -2190,45 +2151,26 @@ private struct PluginActionConfirmModal: View {
 
         HStack(spacing: 8) {
           Spacer()
-          Button(action: onCancel) {
-            Text("取消")
-              .font(.caption.weight(.medium))
-              .foregroundStyle(Theme.secondaryText)
-              .padding(.horizontal, 14)
-              .padding(.vertical, 6)
-              .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.pillBg))
-              .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-          }
-          .buttonStyle(SnappyButtonStyle())
-          .pointerCursor()
+          EnergyActionButton(title: "取消", action: onCancel)
 
-          Button {
+          EnergyPrimaryButton(title: conf.confirmTitle ?? "确认") {
             var params: [String: Any]? = nil
             if let key = conf.checkboxParamKey, !key.isEmpty {
               params = [key: !isCheckboxDisabled && checkboxValue]
             }
             onConfirm(params)
-          } label: {
-            Text(conf.confirmTitle ?? "确认")
-              .font(.caption.weight(.semibold))
-              .foregroundStyle(Theme.inkOnSilk)
-              .padding(.horizontal, 16)
-              .padding(.vertical, 6)
-              .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.silk))
-              .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
           }
-          .buttonStyle(SnappyButtonStyle())
-          .pointerCursor()
         }
         .padding(.top, 4)
       }
-      .padding(18)
-      .frame(width: 380)
-      .peacockGlass(cardShape)
+      .padding(20)
+      .frame(width: 396)
+      .energySurface(cardShape, style: .panel)
+      .clipShape(cardShape)
       .overlay(
-        cardShape.stroke(Theme.surfaceBorder, lineWidth: 1)
+        cardShape.stroke(Theme.surfaceBorderStrong, lineWidth: 1)
       )
-      .shadow(color: Color(hex: 0x0A1518).opacity(0.5), radius: 22, x: 0, y: 10)
+      .shadow(color: Theme.shadowColor, radius: 28, x: 0, y: 12)
     }
   }
 }
@@ -2244,16 +2186,16 @@ private struct CategoryTabPill: View {
     Button(action: action) {
       Text(title)
         .font(.caption.weight(selected ? .semibold : .medium))
-        .foregroundStyle(selected ? Theme.inkOnSilk : (isHovered ? Theme.primaryText : Theme.secondaryText))
+        .foregroundStyle(selected ? Theme.accent : (isHovered ? Theme.primaryText : Theme.secondaryText))
         .padding(.horizontal, 12)
         .padding(.vertical, 5)
         .background(
           Capsule(style: .continuous)
-            .fill(selected ? Theme.silk : (isHovered ? Theme.pillHoverBg : Theme.pillBg))
+            .fill(selected ? Theme.energyContainer : (isHovered ? Theme.pillHoverBg : Theme.pillBg))
         )
         .overlay(
           Capsule(style: .continuous)
-            .stroke(selected ? Color.clear : Theme.surfaceBorder.opacity(0.75), lineWidth: 1)
+            .stroke(selected ? Theme.energyContainerBorder : Theme.surfaceBorder, lineWidth: 1)
         )
         .contentShape(Capsule(style: .continuous))
     }
@@ -2276,7 +2218,7 @@ private struct HeaderPillButton: View {
     Button(action: action) {
       HStack(spacing: 6) {
         if isLoading {
-          ProgressView().controlSize(.mini).colorScheme(.dark)
+          ProgressView().controlSize(.mini)
         } else if let icon, !icon.isEmpty {
           Image(systemName: icon).font(.system(size: 11.5))
         }
@@ -2311,7 +2253,7 @@ private struct StageFloatingPillButton: View {
     Button(action: action) {
       HStack(spacing: 5) {
         if isLoading {
-          ProgressView().controlSize(.mini).colorScheme(.dark)
+          ProgressView().controlSize(.mini)
         } else if let icon, !icon.isEmpty {
           Image(systemName: icon)
             .font(.system(size: 11, weight: .semibold))
@@ -2319,13 +2261,13 @@ private struct StageFloatingPillButton: View {
         Text(title)
           .font(.system(size: 12, weight: .medium))
       }
-      .foregroundStyle(isHovered ? Theme.silkBright : Theme.primaryText)
+      .foregroundStyle(isHovered ? Theme.brightText : Theme.primaryText)
       .padding(.horizontal, 11)
       .padding(.vertical, 5)
-      .peacockGlass(capsule)
+      .energySurface(capsule, style: .floating)
       .background(capsule.fill(isHovered && !disabled ? Theme.pillHoverBg : Color.clear))
       .overlay(
-        capsule.stroke(isHovered && !disabled ? Theme.currentRowBorder : Theme.surfaceBorder, lineWidth: 1)
+        capsule.stroke(isHovered && !disabled ? Theme.surfaceBorderStrong : Theme.surfaceBorder, lineWidth: 1)
       )
       .contentShape(capsule)
       .animation(.easeOut(duration: 0.12), value: isHovered)
@@ -2350,10 +2292,15 @@ private struct StageFloatingSegmentPill: View {
     Button(action: action) {
       Text(title)
         .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
-        .foregroundStyle(selected ? Theme.inkOnSilk : (isHovered ? Theme.primaryText : Theme.secondaryText))
+        .foregroundStyle(selected ? Theme.accent : (isHovered ? Theme.primaryText : Theme.secondaryText))
         .padding(.horizontal, 10)
         .padding(.vertical, 3.5)
-        .background(capsule.fill(selected ? Theme.silk : (isHovered ? Theme.pillHoverBg : Color.clear)))
+        .background(
+          capsule.fill(selected ? Theme.energyContainer : (isHovered ? Theme.pillHoverBg : Color.clear))
+        )
+        .overlay(
+          capsule.stroke(selected ? Theme.energyContainerBorder : Color.clear, lineWidth: 1)
+        )
         .contentShape(capsule)
         .animation(.easeOut(duration: 0.12), value: selected)
     }
@@ -2373,24 +2320,31 @@ private struct StageStatusLightButton: View {
   @State private var isHovered = false
 
   var body: some View {
-    let dotColor = isActive ? Color(hex: 0x22C55E) : Color(hex: 0xEF4444)
+    let dotColor = isActive ? Theme.energyMint : Theme.statusInactive
     Button(action: action) {
       Group {
         if isLoading {
-          ProgressView().controlSize(.mini).colorScheme(.dark)
+          ProgressView().controlSize(.mini)
         } else {
-          Circle()
-            .fill(dotColor)
-            .frame(width: 9.5, height: 9.5)
-            .shadow(color: dotColor.opacity(isActive ? 0.78 : 0.50), radius: isHovered ? 6.5 : (isActive ? 5 : 4))
+          ZStack {
+            if isActive {
+              Circle()
+                .fill(dotColor.opacity(0.26))
+                .frame(width: 16, height: 16)
+            }
+            Circle()
+              .fill(dotColor)
+              .frame(width: 9, height: 9)
+              .shadow(color: dotColor.opacity(isActive ? 0.80 : 0.45), radius: isHovered ? 6 : (isActive ? 5 : 3))
+          }
         }
       }
       .frame(width: 28, height: 28)
-      .peacockGlass(Circle())
+      .energySurface(Circle(), style: .floating)
       .background(Circle().fill(isHovered && !disabled ? Theme.pillHoverBg : Color.clear))
       .overlay(
         Circle()
-          .stroke(isHovered && !disabled ? Theme.currentRowBorder : Theme.surfaceBorder, lineWidth: 1)
+          .stroke(isHovered && !disabled ? Theme.surfaceBorderStrong : Theme.surfaceBorder, lineWidth: 1)
       )
       .contentShape(Circle())
       .animation(.easeOut(duration: 0.14), value: isHovered)
@@ -2415,11 +2369,11 @@ private struct StageUtilityIconButton: View {
   @State private var isHovered = false
 
   var body: some View {
-    let capsule = Capsule(style: .continuous)
+    let shape = Circle()
     Button(action: action) {
       Group {
         if isLoading {
-          ProgressView().controlSize(.mini).colorScheme(.dark)
+          ProgressView().controlSize(.mini)
         } else {
           Image(systemName: icon)
             .font(.system(size: 12.5, weight: active ? .semibold : .regular))
@@ -2428,9 +2382,12 @@ private struct StageUtilityIconButton: View {
       }
       .frame(width: 28, height: 24)
       .background(
-        capsule.fill(active ? Theme.activeBadgeBg : (isHovered && !disabled ? Theme.pillBg : Color.clear))
+        shape.fill(active ? Theme.energyContainer : (isHovered && !disabled ? Theme.pillHoverBg : Color.clear))
       )
-      .contentShape(capsule)
+      .overlay(
+        shape.stroke(active ? Theme.energyContainerBorder : Color.clear, lineWidth: 1)
+      )
+      .contentShape(shape)
       .animation(.easeOut(duration: 0.12), value: isHovered)
     }
     .buttonStyle(SnappyButtonStyle())
@@ -2452,20 +2409,21 @@ private struct HeaderIconButton: View {
   @State private var isHovered = false
 
   var body: some View {
+    let shape = Circle()
     Button(action: action) {
       Image(systemName: icon)
         .font(.system(size: 13, weight: active ? .semibold : .regular))
         .foregroundStyle(active ? Theme.accent : Theme.secondaryText)
         .frame(width: 28, height: 28)
         .background(
-          RoundedRectangle(cornerRadius: 7, style: .continuous)
-            .fill(active ? Theme.activeBadgeBg : (isHovered ? Theme.pillHoverBg : Theme.pillBg))
+          shape
+            .fill(active ? Theme.energyContainer : (isHovered ? Theme.pillHoverBg : Theme.pillBg))
         )
         .overlay(
-          RoundedRectangle(cornerRadius: 7, style: .continuous)
-            .stroke(Theme.surfaceBorder, lineWidth: 1)
+          shape
+            .stroke(active ? Theme.energyContainerBorder : Theme.surfaceBorder, lineWidth: 1)
         )
-        .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .contentShape(shape)
     }
     .buttonStyle(SnappyButtonStyle())
     .disabled(disabled)

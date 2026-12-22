@@ -22,6 +22,39 @@ enum SettingsTab: Equatable {
   case plugins
 }
 
+enum AppAppearanceMode: String, CaseIterable, Equatable {
+  case dark
+  case light
+
+  var label: String {
+    switch self {
+    case .dark: "深色"
+    case .light: "浅色"
+    }
+  }
+
+  var toggleTooltip: String {
+    switch self {
+    case .dark: "切换浅色外观 (⇧⌘T)"
+    case .light: "切换深色外观 (⇧⌘T)"
+    }
+  }
+
+  var toggleIcon: String {
+    switch self {
+    case .dark: "sun.max"
+    case .light: "moon.stars"
+    }
+  }
+
+  var nsAppearanceName: NSAppearance.Name {
+    switch self {
+    case .dark: .darkAqua
+    case .light: .aqua
+    }
+  }
+}
+
 struct OSDMessage: Equatable {
   let icon: String
   let text: String
@@ -153,6 +186,12 @@ final class PlayerModel: MPVControllerDelegate {
       handleBilingualSettingChanged()
     }
   }
+  var appearanceMode: AppAppearanceMode {
+    didSet {
+      UserDefaults.standard.set(appearanceMode.rawValue, forKey: "appearanceMode")
+      applyWindowAppearance()
+    }
+  }
 
   var isStreamPath: Bool {
     currentFilePath?.contains("://") ?? false
@@ -220,6 +259,8 @@ final class PlayerModel: MPVControllerDelegate {
     self.autoResizeWindowToVideo = (ud.object(forKey: "autoResizeWindowToVideo") as? Bool) ?? true
     self.autoHideTitlebar = (ud.object(forKey: "autoHideTitlebar") as? Bool) ?? true
     self.bilingualSubtitlesEnabled = (ud.object(forKey: "bilingualSubtitlesEnabled") as? Bool) ?? false
+    self.appearanceMode = ud.string(forKey: "appearanceMode")
+      .flatMap(AppAppearanceMode.init(rawValue:)) ?? .dark
     self.subtitleStyle = SubtitleStyle.load()
     self.history = HistoryStore.load()
     self.inputConfig = InputConfig.load()
@@ -256,6 +297,7 @@ final class PlayerModel: MPVControllerDelegate {
     self.videoView.onFullscreenTransitionChanged = { [weak self] active in self?.isInFullscreenTransition = active }
     self.videoView.onAttachedToWindow = { [weak self] in
       guard let self else { return }
+      self.applyWindowAppearance()
       self.syncWindowChromeVisibility(animated: false)
       if self.autoResizeWindowToVideo,
          !self.didAutoResizeForCurrentFile,
@@ -280,6 +322,25 @@ final class PlayerModel: MPVControllerDelegate {
       }
     }
     syncMPVSubtitleVisibility()
+    DispatchQueue.main.async { [weak self] in
+      self?.applyWindowAppearance()
+    }
+  }
+
+  func applyWindowAppearance() {
+    let appearance = NSAppearance(named: appearanceMode.nsAppearanceName)
+    NSApp?.appearance = appearance
+    (videoView.window ?? NSApp?.keyWindow)?.appearance = appearance
+  }
+
+  func toggleAppearanceMode(showOSD: Bool = false) {
+    appearanceMode = (appearanceMode == .dark) ? .light : .dark
+    if showOSD {
+      self.showOSD(
+        icon: appearanceMode == .dark ? "moon.stars.fill" : "sun.max.fill",
+        text: appearanceMode == .dark ? "深色外观" : "浅色外观"
+      )
+    }
   }
 
   func open(

@@ -1,9 +1,11 @@
 import SwiftUI
 
 struct ScrubSlider: View {
+  @Environment(\.colorScheme) private var colorScheme
   let value: Double
   let range: ClosedRange<Double>
   var disabled: Bool = false
+  var isEnergy: Bool = false
   var markers: [Double] = []
   let onChanged: (Double) -> Void
   var onEditingChanged: ((Bool) -> Void)? = nil
@@ -22,8 +24,8 @@ struct ScrubSlider: View {
     GeometryReader { geo in
       let width = max(geo.size.width, 1)
       let isActive = (isHovering || isDragging) && !disabled
-      let trackHeight: CGFloat = isActive ? 5 : 4
-      let knobSize: CGFloat = isActive ? 13 : 11
+      let trackHeight: CGFloat = isActive ? 6 : 4
+      let knobSize: CGFloat = isActive ? 14 : 11
       let fillWidth = max(0, min(width, width * fraction))
       let knobOffset = fraction * max(width - knobSize, 0)
 
@@ -32,25 +34,49 @@ struct ScrubSlider: View {
           .fill(Theme.sliderTrack)
           .frame(height: trackHeight)
 
-        Capsule()
-          .fill(Theme.sliderFill)
-          .frame(width: fillWidth, height: trackHeight)
+        if isEnergy {
+          Capsule()
+            .fill(Theme.energyBeamGradient)
+            .frame(width: fillWidth, height: trackHeight)
+            .shadow(color: Theme.energyBlue.opacity(isActive ? 0.55 : 0.30), radius: isActive ? 6 : 3)
+        } else {
+          Capsule()
+            .fill(Theme.sliderFill)
+            .frame(width: fillWidth, height: trackHeight)
+        }
 
         ForEach(Array(markers.enumerated()), id: \.offset) { _, marker in
           if marker > 0.005 && marker < 0.995 {
-            Rectangle()
-              .fill(marker <= fraction ? Theme.peacockDeep.opacity(0.75) : Theme.silk.opacity(0.55))
-              .frame(width: 1.5, height: trackHeight + 3)
-              .offset(x: max(0, min(width - 1.5, width * marker)))
+            RoundedRectangle(cornerRadius: 1, style: .continuous)
+              .fill(
+                marker <= fraction
+                  ? (isEnergy ? Color.white.opacity(0.78) : Theme.canvas.opacity(0.75))
+                  : Theme.secondaryText.opacity(0.50)
+              )
+              .frame(width: 2, height: trackHeight + 3)
+              .offset(x: max(0, min(width - 2, width * marker)))
           }
         }
 
-        Circle()
-          .fill(Theme.accent)
-          .shadow(color: Color.black.opacity(0.45), radius: 2, y: 1)
-          .frame(width: knobSize, height: knobSize)
-          .offset(x: knobOffset)
+        ZStack {
+          if isEnergy && isActive {
+            Circle()
+              .fill(Theme.energySky.opacity(0.32))
+              .frame(width: knobSize + 8, height: knobSize + 8)
+          }
+          Circle()
+            .fill(Color.white)
+            .overlay(
+              Circle()
+                .stroke(Theme.surfaceBorderStrong, lineWidth: colorScheme == .light ? 0.75 : 0)
+            )
+            .shadow(color: Color.black.opacity(colorScheme == .light ? 0.28 : 0.45), radius: 2.5, y: 1)
+            .frame(width: knobSize, height: knobSize)
+        }
+        .frame(width: knobSize, height: knobSize)
+        .offset(x: knobOffset)
       }
+      .animation(.easeOut(duration: 0.14), value: isActive)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .contentShape(Rectangle())
       .onContinuousHover { phase in

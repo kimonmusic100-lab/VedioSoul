@@ -4,15 +4,16 @@ struct PlayerView: View {
   @Environment(PlayerModel.self) private var model
   @State private var renderedPanel: SidePanel = .playlist
   @State private var isBackHovered = false
+  @State private var isDropTargeted = false
 
   var body: some View {
     let isPanelOpen = model.activePanel != .none
     let currentPanel = isPanelOpen ? model.activePanel : renderedPanel
-    let panelWidth: CGFloat = 340
+    let panelWidth: CGFloat = 344
     let activeChannelPlugin = model.pluginManager.activeChannelPlugin
     let isEmbeddedPluginActive = !model.isFullscreen && activeChannelPlugin?.manifest.usesEmbeddedPlayer == true
     let showControls = !isEmbeddedPluginActive && model.hasMedia && model.controlsVisible && !model.isInFullscreenTransition
-    let cardShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+    let cardShape = RoundedRectangle(cornerRadius: 22, style: .continuous)
 
     let embeddedFullscreenControls: EmbeddedStageControls? = {
       guard model.isFullscreen,
@@ -55,7 +56,7 @@ struct PlayerView: View {
           if let plugin = activeChannelPlugin {
             ChannelDetailView(plugin: plugin)
           } else {
-            HomeView()
+            HomeView(isDropTargeted: isDropTargeted)
           }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -75,8 +76,8 @@ struct PlayerView: View {
           ZStack(alignment: .topLeading) {
             LinearGradient(
               colors: [
-                Color(hex: 0x102024).opacity(0.72),
-                Color(hex: 0x102024).opacity(0.24),
+                Theme.mediaScrim.opacity(0.76),
+                Theme.mediaScrim.opacity(0.24),
                 Color.clear
               ],
               startPoint: .top,
@@ -87,7 +88,7 @@ struct PlayerView: View {
 
             Text(model.title.isEmpty ? "VedioSoul" : model.title)
               .font(.system(size: 13, weight: .medium))
-              .foregroundStyle(Theme.primaryText)
+              .foregroundStyle(Theme.onMediaText)
               .lineLimit(1)
               .truncationMode(.middle)
               .padding(.horizontal, model.isFullscreen ? 120 : 96)
@@ -105,15 +106,15 @@ struct PlayerView: View {
                 Text(backLabel)
                   .font(.system(size: 12, weight: .medium))
               }
-              .foregroundStyle(isBackHovered ? Theme.silkBright : Theme.primaryText)
-              .padding(.horizontal, 11)
-              .padding(.vertical, 5)
-              .peacockGlass(capsule)
+              .foregroundStyle(isBackHovered ? Theme.brightText : Theme.primaryText)
+              .padding(.horizontal, 12)
+              .padding(.vertical, 5.5)
+              .energySurface(capsule, style: .floating)
               .background(
                 capsule.fill(isBackHovered ? Theme.pillHoverBg : Color.clear)
               )
               .overlay(
-                capsule.stroke(isBackHovered ? Theme.currentRowBorder : Theme.surfaceBorder, lineWidth: 1)
+                capsule.stroke(isBackHovered ? Theme.surfaceBorderStrong : Theme.surfaceBorder, lineWidth: 1)
               )
               .contentShape(capsule)
               .animation(.easeOut(duration: 0.12), value: isBackHovered)
@@ -138,16 +139,21 @@ struct PlayerView: View {
       }
 
       if model.hasMedia && !isEmbeddedPluginActive {
-        ControlBar(embeddedStage: embeddedFullscreenControls)
-          .padding(.leading, 20)
-          .padding(.trailing, isPanelOpen ? panelWidth + 28 : 20)
-          .padding(.bottom, 18)
-          .offset(y: showControls ? 0 : 14)
-          .opacity(showControls ? 1 : 0)
-          .allowsHitTesting(showControls)
-          .zIndex(5)
-          .animation(.spring(response: 0.30, dampingFraction: 0.88), value: showControls)
-          .animation(.spring(response: 0.34, dampingFraction: 0.86), value: model.activePanel)
+        HStack(spacing: 0) {
+          Spacer(minLength: 0)
+          ControlBar(embeddedStage: embeddedFullscreenControls)
+            .frame(maxWidth: 860)
+          Spacer(minLength: 0)
+        }
+        .padding(.leading, 20)
+        .padding(.trailing, isPanelOpen ? panelWidth + 24 : 20)
+        .padding(.bottom, 18)
+        .offset(y: showControls ? 0 : 14)
+        .opacity(showControls ? 1 : 0)
+        .allowsHitTesting(showControls)
+        .zIndex(5)
+        .animation(.spring(response: 0.30, dampingFraction: 0.88), value: showControls)
+        .animation(.spring(response: 0.34, dampingFraction: 0.86), value: model.activePanel)
       }
 
       if isPanelOpen {
@@ -176,12 +182,12 @@ struct PlayerView: View {
             PlaylistSidebar()
           }
         }
-        .peacockGlass(cardShape)
+        .energySurface(cardShape, style: .panel)
         .clipShape(cardShape)
         .overlay(
           cardShape.stroke(Theme.surfaceBorder, lineWidth: 1)
         )
-        .shadow(color: Color(hex: 0x0A1518).opacity(0.45), radius: 18, x: 0, y: 8)
+        .shadow(color: Theme.shadowColor, radius: 22, x: 0, y: 10)
         .padding(.top, model.isFullscreen ? 14 : 38)
         .padding(.bottom, 14)
         .padding(.trailing, 14)
@@ -210,9 +216,10 @@ struct PlayerView: View {
     }
     .ignoresSafeArea()
     .clipped()
-    .background(model.hasMedia ? Color.black : Theme.peacockDeep)
-    .preferredColorScheme(.dark)
+    .background(model.hasMedia ? Color.black : Theme.canvas)
+    .preferredColorScheme(model.appearanceMode.preferredColorScheme)
     .tint(Theme.accent)
+    .animation(.easeInOut(duration: 0.25), value: model.appearanceMode)
     .animation(.spring(response: 0.26, dampingFraction: 0.88), value: model.isPluginURLModalPresented)
     .onChange(of: model.activePanel) { _, newPanel in
       if newPanel != .none {
@@ -223,6 +230,8 @@ struct PlayerView: View {
       guard !urls.isEmpty else { return false }
       model.open(urls)
       return true
+    } isTargeted: { targeted in
+      isDropTargeted = targeted
     }
     .navigationTitle(model.title.isEmpty ? "VedioSoul" : model.title)
   }

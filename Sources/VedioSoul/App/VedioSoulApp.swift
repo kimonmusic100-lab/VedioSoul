@@ -20,6 +20,13 @@ struct VedioSoulApp: App {
           model.toggleSettings()
         }
         .keyboardShortcut(",", modifiers: .command)
+
+        Divider()
+
+        Button(model.appearanceMode == .dark ? "切换浅色外观" : "切换深色外观") {
+          model.toggleAppearanceMode(showOSD: model.hasMedia)
+        }
+        .keyboardShortcut("t", modifiers: [.command, .shift])
       }
 
       CommandGroup(replacing: .newItem) {

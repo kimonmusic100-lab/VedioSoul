@@ -9,7 +9,10 @@ struct ControlsSidebar: View {
   var body: some View {
     VStack(spacing: 0) {
       header
-      Divider()
+      Rectangle()
+        .fill(Theme.surfaceBorder)
+        .frame(height: 1)
+
       switch model.settingsTab {
       case .tracks:
         TracksTabView()
@@ -21,7 +24,7 @@ struct ControlsSidebar: View {
         PluginsTabView()
       }
     }
-    .frame(width: 340)
+    .frame(width: 344)
     .frame(maxHeight: .infinity)
     .contentShape(Rectangle())
     .dropDestination(for: URL.self) { urls, _ in
@@ -36,35 +39,37 @@ struct ControlsSidebar: View {
   }
 
   private var header: some View {
-    VStack(spacing: 8) {
+    VStack(spacing: 10) {
       HStack {
         Text("设置")
-          .font(.headline)
+          .font(.system(size: 16, weight: .semibold))
           .foregroundStyle(Theme.primaryText)
         Spacer()
       }
       .frame(height: 22)
 
-      HStack(spacing: 6) {
-        MonochromeTabPill(title: "音轨", active: model.settingsTab == .tracks) {
+      HStack(spacing: 2) {
+        EnergySegmentPill(title: "音轨", active: model.settingsTab == .tracks) {
           model.recordingBindingID = nil
           model.settingsTab = .tracks
         }
-        MonochromeTabPill(title: "按键", active: model.settingsTab == .keys) {
+        EnergySegmentPill(title: "按键", active: model.settingsTab == .keys) {
           model.settingsTab = .keys
         }
-        MonochromeTabPill(title: "常规", active: model.settingsTab == .gestures) {
+        EnergySegmentPill(title: "常规", active: model.settingsTab == .gestures) {
           model.recordingBindingID = nil
           model.settingsTab = .gestures
         }
-        MonochromeTabPill(title: "插件", active: model.settingsTab == .plugins) {
+        EnergySegmentPill(title: "插件", active: model.settingsTab == .plugins) {
           model.recordingBindingID = nil
           model.settingsTab = .plugins
         }
       }
+      .padding(3)
+      .background(Capsule(style: .continuous).fill(Theme.surfaceHigh.opacity(0.65)))
     }
-    .padding(.horizontal, 12)
-    .padding(.vertical, 10)
+    .padding(.horizontal, 14)
+    .padding(.vertical, 12)
   }
 
   // MARK: - Keys Tab
@@ -72,7 +77,7 @@ struct ControlsSidebar: View {
   private var keysTab: some View {
     VStack(spacing: 0) {
       ScrollView {
-        LazyVStack(spacing: 6) {
+        LazyVStack(spacing: 4) {
           ForEach(model.inputConfig.keyBindings) { binding in
             KeyBindingRowView(
               binding: binding,
@@ -102,7 +107,9 @@ struct ControlsSidebar: View {
         .padding(10)
       }
 
-      Divider()
+      Rectangle()
+        .fill(Theme.surfaceBorder)
+        .frame(height: 1)
 
       HStack(spacing: 8) {
         Menu {
@@ -123,11 +130,12 @@ struct ControlsSidebar: View {
           Label("添加", systemImage: "plus")
             .font(.caption.weight(.medium))
             .foregroundStyle(Theme.primaryText)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 5.5)
             .background(
-              RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(Color.white.opacity(0.10))
+              Capsule(style: .continuous)
+                .fill(Theme.surfaceHigh)
+                .overlay(Capsule(style: .continuous).stroke(Theme.surfaceBorder, lineWidth: 1))
             )
         }
         .menuStyle(.borderlessButton)
@@ -135,23 +143,26 @@ struct ControlsSidebar: View {
 
         Spacer()
 
-        MonochromeActionButton(title: "导入") {
+        EnergyActionButton(title: "导入") {
           model.importInputConfPanel()
         }
-        MonochromeActionButton(title: "导出") {
+        EnergyActionButton(title: "导出") {
           model.exportInputConfPanel()
         }
-        MonochromeActionButton(title: "恢复默认") {
+        EnergyActionButton(title: "恢复默认") {
           model.resetKeyBindings()
         }
       }
       .padding(.horizontal, 12)
-      .padding(.vertical, 8)
+      .padding(.vertical, 10)
     }
   }
 
   private var rawCommandBox: some View {
-    VStack(alignment: .leading, spacing: 8) {
+    let boxShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+    let inputShape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+
+    return VStack(alignment: .leading, spacing: 8) {
       Text("添加自定义 mpv 命令")
         .font(.caption.weight(.semibold))
         .foregroundStyle(Theme.primaryText)
@@ -160,30 +171,32 @@ struct ControlsSidebar: View {
         .textFieldStyle(.plain)
         .font(.caption)
         .foregroundStyle(Theme.primaryText)
-        .padding(6)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
         .background(
-          RoundedRectangle(cornerRadius: 6, style: .continuous)
-            .fill(Color.white.opacity(0.08))
-            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(Theme.surfaceBorder, lineWidth: 1))
+          inputShape
+            .fill(Theme.surfaceHigh)
+            .overlay(inputShape.stroke(Theme.surfaceBorder, lineWidth: 1))
         )
 
       TextField("mpv 命令（如 screenshot）", text: $rawCommandInput)
         .textFieldStyle(.plain)
         .font(.caption)
         .foregroundStyle(Theme.primaryText)
-        .padding(6)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
         .background(
-          RoundedRectangle(cornerRadius: 6, style: .continuous)
-            .fill(Color.white.opacity(0.08))
-            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(Theme.surfaceBorder, lineWidth: 1))
+          inputShape
+            .fill(Theme.surfaceHigh)
+            .overlay(inputShape.stroke(Theme.surfaceBorder, lineWidth: 1))
         )
 
       HStack {
         Spacer()
-        MonochromeActionButton(title: "取消") {
+        EnergyActionButton(title: "取消") {
           showRawCommandEditor = false
         }
-        MonochromeActionButton(title: "确定") {
+        EnergyPrimaryButton(title: "确定") {
           let key = rawKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
           let cmd = rawCommandInput.trimmingCharacters(in: .whitespacesAndNewlines)
           if !key.isEmpty, let action = InputAction.fromMPVCommandLine(cmd) {
@@ -193,11 +206,11 @@ struct ControlsSidebar: View {
         }
       }
     }
-    .padding(10)
+    .padding(12)
     .background(
-      RoundedRectangle(cornerRadius: 8, style: .continuous)
-        .fill(Color.white.opacity(0.06))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Theme.surfaceBorder, lineWidth: 1))
+      boxShape
+        .fill(Theme.surface)
+        .overlay(boxShape.stroke(Theme.surfaceBorder, lineWidth: 1))
     )
   }
 
@@ -207,6 +220,26 @@ struct ControlsSidebar: View {
     VStack(spacing: 0) {
       ScrollView {
         VStack(alignment: .leading, spacing: 16) {
+          HStack {
+            Text("外观主题")
+              .font(.caption)
+              .foregroundStyle(Theme.secondaryText)
+            Spacer()
+            HStack(spacing: 4) {
+              ForEach(AppAppearanceMode.allCases, id: \.self) { mode in
+                EnergyChoicePill(title: mode.label, selected: model.appearanceMode == mode) {
+                  withAnimation(.easeInOut(duration: 0.25)) {
+                    model.appearanceMode = mode
+                  }
+                }
+              }
+            }
+          }
+
+          Rectangle()
+            .fill(Theme.surfaceBorder)
+            .frame(height: 1)
+
           gestureOptionRow(
             title: "双指左右滑动",
             options: ScrollGestureAction.allCases,
@@ -252,7 +285,9 @@ struct ControlsSidebar: View {
             model.updateInputConfig { $0.gestures.doubleClick = val }
           }
 
-          Divider().opacity(0.4)
+          Rectangle()
+            .fill(Theme.surfaceBorder)
+            .frame(height: 1)
 
           VStack(alignment: .leading, spacing: 4) {
             HStack {
@@ -266,7 +301,8 @@ struct ControlsSidebar: View {
             }
             ScrubSlider(
               value: model.inputConfig.gestures.scrollSensitivity,
-              range: 0.5...2.0
+              range: 0.5...2.0,
+              isEnergy: false
             ) { val in
               let snapped = (val * 10).rounded() / 10
               model.updateInputConfig { $0.gestures.scrollSensitivity = snapped }
@@ -279,10 +315,10 @@ struct ControlsSidebar: View {
               .foregroundStyle(Theme.secondaryText)
             Spacer()
             HStack(spacing: 4) {
-              MonochromeChoicePill(title: "标准", selected: !model.inputConfig.gestures.invertScrollDirection) {
+              EnergyChoicePill(title: "标准", selected: !model.inputConfig.gestures.invertScrollDirection) {
                 model.updateInputConfig { $0.gestures.invertScrollDirection = false }
               }
-              MonochromeChoicePill(title: "反转", selected: model.inputConfig.gestures.invertScrollDirection) {
+              EnergyChoicePill(title: "反转", selected: model.inputConfig.gestures.invertScrollDirection) {
                 model.updateInputConfig { $0.gestures.invertScrollDirection = true }
               }
             }
@@ -294,10 +330,10 @@ struct ControlsSidebar: View {
               .foregroundStyle(Theme.secondaryText)
             Spacer()
             HStack(spacing: 4) {
-              MonochromeChoicePill(title: "关", selected: !model.inputConfig.enableThumbnailPreview) {
+              EnergyChoicePill(title: "关", selected: !model.inputConfig.enableThumbnailPreview) {
                 model.updateInputConfig { $0.enableThumbnailPreview = false }
               }
-              MonochromeChoicePill(title: "开", selected: model.inputConfig.enableThumbnailPreview) {
+              EnergyChoicePill(title: "开", selected: model.inputConfig.enableThumbnailPreview) {
                 model.updateInputConfig { $0.enableThumbnailPreview = true }
               }
             }
@@ -309,10 +345,10 @@ struct ControlsSidebar: View {
               .foregroundStyle(Theme.secondaryText)
             Spacer()
             HStack(spacing: 4) {
-              MonochromeChoicePill(title: "关", selected: !model.autoResizeWindowToVideo) {
+              EnergyChoicePill(title: "关", selected: !model.autoResizeWindowToVideo) {
                 model.autoResizeWindowToVideo = false
               }
-              MonochromeChoicePill(title: "开", selected: model.autoResizeWindowToVideo) {
+              EnergyChoicePill(title: "开", selected: model.autoResizeWindowToVideo) {
                 model.autoResizeWindowToVideo = true
               }
             }
@@ -324,10 +360,10 @@ struct ControlsSidebar: View {
               .foregroundStyle(Theme.secondaryText)
             Spacer()
             HStack(spacing: 4) {
-              MonochromeChoicePill(title: "关", selected: !model.autoHideTitlebar) {
+              EnergyChoicePill(title: "关", selected: !model.autoHideTitlebar) {
                 model.autoHideTitlebar = false
               }
-              MonochromeChoicePill(title: "开", selected: model.autoHideTitlebar) {
+              EnergyChoicePill(title: "开", selected: model.autoHideTitlebar) {
                 model.autoHideTitlebar = true
               }
             }
@@ -338,24 +374,26 @@ struct ControlsSidebar: View {
               .font(.caption)
               .foregroundStyle(Theme.secondaryText)
             Spacer()
-            MonochromeActionButton(title: "设为默认") {
+            EnergyActionButton(title: "设为默认") {
               model.setAsDefaultVideoPlayer()
             }
           }
         }
-        .padding(12)
+        .padding(14)
       }
 
-      Divider()
+      Rectangle()
+        .fill(Theme.surfaceBorder)
+        .frame(height: 1)
 
       HStack {
         Spacer()
-        MonochromeActionButton(title: "恢复默认手势") {
+        EnergyActionButton(title: "恢复默认手势") {
           model.resetGestures()
         }
       }
       .padding(.horizontal, 12)
-      .padding(.vertical, 8)
+      .padding(.vertical, 10)
     }
   }
 
@@ -374,7 +412,7 @@ struct ControlsSidebar: View {
         .foregroundStyle(Theme.secondaryText)
       HStack(spacing: 6) {
         ForEach(options, id: \.self) { option in
-          MonochromeChoicePill(title: label(option), selected: option == selected) {
+          EnergyChoicePill(title: label(option), selected: option == selected) {
             onSelect(option)
           }
         }
@@ -391,6 +429,9 @@ private struct KeyBindingRowView: View {
   @State private var isHovered = false
 
   var body: some View {
+    let badgeShape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+    let rowShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+
     HStack(spacing: 8) {
       Text(binding.action.displayName)
         .font(.caption)
@@ -402,19 +443,21 @@ private struct KeyBindingRowView: View {
         Text(isRecording ? "请按键…" : KeyCodeHelper.displayLabel(for: binding.key))
           .font(.caption.monospaced().weight(.semibold))
           .foregroundStyle(isRecording ? Theme.accent : Theme.primaryText)
-          .padding(.horizontal, 8)
+          .padding(.horizontal, 9)
           .padding(.vertical, 4)
           .frame(minWidth: 52)
           .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-              .fill(isRecording ? Theme.activeBadgeBg : Color.white.opacity(0.10))
+            badgeShape
+              .fill(isRecording ? Theme.energyContainer : Theme.surfaceHigh)
               .overlay(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                  .stroke(isRecording ? Theme.accent : Theme.surfaceBorder, lineWidth: 1)
+                badgeShape
+                  .stroke(isRecording ? Theme.energySky : Theme.surfaceBorder, lineWidth: 1)
               )
           )
+          .shadow(color: isRecording ? Theme.energyBlue.opacity(0.35) : Color.clear, radius: 6)
       }
       .buttonStyle(.plain)
+      .pointerCursor()
       .help("点击修改快捷键")
 
       if isHovered {
@@ -424,14 +467,14 @@ private struct KeyBindingRowView: View {
             .foregroundStyle(Theme.secondaryText)
         }
         .buttonStyle(.plain)
+        .pointerCursor()
         .help("删除快捷键")
       }
     }
-    .padding(.horizontal, 8)
+    .padding(.horizontal, 10)
     .padding(.vertical, 6)
     .background(
-      RoundedRectangle(cornerRadius: 7, style: .continuous)
-        .fill(isHovered ? Color.white.opacity(0.06) : Color.clear)
+      rowShape.fill(isHovered ? Theme.pillBg : Color.clear)
     )
     .onHover { hovering in
       isHovered = hovering

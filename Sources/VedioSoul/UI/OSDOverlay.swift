@@ -8,20 +8,20 @@ struct OSDOverlay: View {
       if let message {
         HStack(spacing: 8) {
           Image(systemName: message.icon)
-            .font(.system(size: 14, weight: .semibold))
+            .font(.system(size: 13.5, weight: .semibold))
             .foregroundStyle(Theme.accent)
           Text(message.text)
             .font(.callout.monospacedDigit().weight(.medium))
             .foregroundStyle(Theme.primaryText)
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 15)
         .padding(.vertical, 8)
-        .peacockGlass(Capsule())
+        .energySurface(Capsule(style: .continuous), style: .floating)
         .overlay(
-          Capsule()
-            .stroke(Theme.surfaceBorder, lineWidth: 1)
+          Capsule(style: .continuous)
+            .stroke(Theme.surfaceBorderStrong, lineWidth: 1)
         )
-        .shadow(color: Color.black.opacity(0.40), radius: 10, y: 4)
+        .shadow(color: Theme.shadowColor, radius: 14, y: 5)
         .transition(.opacity.combined(with: .scale(scale: 0.94)))
       }
     }

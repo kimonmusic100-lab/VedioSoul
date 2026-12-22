@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     NSApp.setActivationPolicy(.regular)
+    PlayerModel.shared.applyWindowAppearance()
     NSApp.activate(ignoringOtherApps: true)
 
     installKeyMonitor()

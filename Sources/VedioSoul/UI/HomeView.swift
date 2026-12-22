@@ -2,7 +2,11 @@ import SwiftUI
 
 struct HomeView: View {
   @Environment(PlayerModel.self) private var model
+  @Environment(\.colorScheme) private var colorScheme
+  var isDropTargeted: Bool = false
+
   @State private var isHeroHovered: Bool = false
+  @State private var isPrimaryCTAHovered: Bool = false
 
   private var allPlugins: [InstalledPlugin] {
     model.pluginManager.plugins
@@ -39,6 +43,12 @@ struct HomeView: View {
       VStack(spacing: 0) {
         topBar
         Spacer(minLength: 16)
+
+        if featuredVideo == nil && !isPluginsExpanded {
+          centerActionStage
+          Spacer(minLength: 16)
+        }
+
         if !channelPlugins.isEmpty {
           bottomDockArea(showExpandToggle: !allPlugins.isEmpty)
         } else if !allPlugins.isEmpty {
@@ -46,6 +56,15 @@ struct HomeView: View {
         }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+      if isDropTargeted {
+        RoundedRectangle(cornerRadius: 16, style: .continuous)
+          .stroke(Theme.energyBeamGradient, lineWidth: 2)
+          .padding(10)
+          .shadow(color: Theme.energyBlue.opacity(0.45), radius: 14)
+          .allowsHitTesting(false)
+          .transition(.opacity)
+      }
 
       if isPluginsExpanded {
         allPluginsOverlay
@@ -55,12 +74,13 @@ struct HomeView: View {
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .animation(.spring(response: 0.34, dampingFraction: 0.86), value: isPluginsExpanded)
+    .animation(.easeInOut(duration: 0.2), value: isDropTargeted)
   }
 
   private var backdropLayer: some View {
     GeometryReader { geo in
       ZStack {
-        PeacockSilkBackdrop()
+        EnergyFieldBackdrop(isEnergized: isDropTargeted || isPrimaryCTAHovered)
 
         if let hero = featuredVideo {
           ZStack {
@@ -71,8 +91,8 @@ struct HomeView: View {
 
             LinearGradient(
               colors: [
-                Color(hex: 0x102125).opacity(0.62),
-                Color(hex: 0x102125).opacity(0.16),
+                Theme.mediaScrim.opacity(0.66),
+                Theme.mediaScrim.opacity(0.18),
                 Color.clear
               ],
               startPoint: .top,
@@ -82,8 +102,8 @@ struct HomeView: View {
             LinearGradient(
               colors: [
                 Color.clear,
-                Color(hex: 0x102125).opacity(0.68),
-                Color(hex: 0x122429).opacity(0.92)
+                Theme.mediaScrim.opacity(0.70),
+                Theme.canvas.opacity(0.95)
               ],
               startPoint: .center,
               endPoint: .bottom
@@ -108,25 +128,26 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 6) {
               Text(hero.title)
                 .font(.system(size: 24, weight: .bold))
-                .foregroundStyle(Theme.silkBright)
+                .foregroundStyle(Theme.onMediaText)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
-                .shadow(color: Color(hex: 0x0A1518).opacity(0.75), radius: 10, y: 2)
+                .shadow(color: Theme.mediaScrim.opacity(0.78), radius: 10, y: 2)
 
               if isHeroHovered {
                 HStack(spacing: 6) {
                   Image(systemName: "play.fill")
                     .font(.system(size: 10))
+                    .foregroundStyle(Theme.accent)
                   Text(hero.resolvedPresenter)
                     .font(.caption.weight(.medium))
                 }
                 .foregroundStyle(Theme.primaryText)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4)
-                .peacockGlass(Capsule(style: .continuous))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4.5)
+                .energySurface(Capsule(style: .continuous), style: .floating)
                 .overlay(
                   Capsule(style: .continuous)
-                    .stroke(Theme.surfaceBorder, lineWidth: 1)
+                    .stroke(Theme.surfaceBorderStrong, lineWidth: 1)
                 )
                 .transition(.opacity)
               }
@@ -142,10 +163,13 @@ struct HomeView: View {
             }
           }
         } else {
-          Text("VedioSoul")
-            .font(.system(size: 22, weight: .bold))
-            .foregroundStyle(Theme.silkBright)
-            .shadow(color: Color(hex: 0x0A1518).opacity(0.50), radius: 8, y: 2)
+          HStack(spacing: 9) {
+            EnergySparkMark(size: 16)
+            Text("VedioSoul")
+              .font(.system(size: 20, weight: .semibold))
+              .tracking(-0.4)
+              .foregroundStyle(Theme.primaryText)
+          }
         }
       }
       .padding(.leading, 28)
@@ -153,9 +177,15 @@ struct HomeView: View {
 
       Spacer(minLength: 16)
 
+      let isSidePanelOpen = model.activePanel != .none
       topUtilityCapsule
         .padding(.trailing, 20)
         .padding(.top, model.isFullscreen ? 16 : 36)
+        .opacity(isSidePanelOpen ? 0 : 1)
+        .scaleEffect(isSidePanelOpen ? 0.92 : 1.0, anchor: .trailing)
+        .offset(x: isSidePanelOpen ? 10 : 0)
+        .allowsHitTesting(!isSidePanelOpen)
+        .animation(.spring(response: 0.30, dampingFraction: 0.86), value: isSidePanelOpen)
     }
   }
 
@@ -164,17 +194,20 @@ struct HomeView: View {
       DockUtilityButton(icon: "folder", helpText: "打开本地文件 (⌘O)") {
         model.presentOpenPanel(append: false)
       }
-      if model.pluginManager.hasEnabledURLOpener {
-        DockUtilityButton(icon: "globe", helpText: "通过插件打开链接 (⇧⌘U)") {
-          model.presentPluginURLOpener()
-        }
-      }
       DockUtilityButton(
         icon: "list.bullet",
         helpText: "播放列表与历史 (⌘L)",
         active: model.isPlaylistVisible
       ) {
         model.togglePlaylist()
+      }
+      DockUtilityButton(
+        icon: model.appearanceMode.toggleIcon,
+        helpText: model.appearanceMode.toggleTooltip
+      ) {
+        withAnimation(.easeInOut(duration: 0.25)) {
+          model.toggleAppearanceMode(showOSD: false)
+        }
       }
       DockUtilityButton(
         icon: "gearshape",
@@ -186,16 +219,55 @@ struct HomeView: View {
     }
     .padding(.horizontal, 8)
     .padding(.vertical, 5)
-    .peacockGlass(Capsule(style: .continuous))
+    .energySurface(Capsule(style: .continuous), style: .floating)
     .overlay(
       Capsule(style: .continuous)
         .stroke(Theme.surfaceBorder, lineWidth: 1)
     )
-    .shadow(color: Color(hex: 0x0A1518).opacity(0.36), radius: 12, y: 4)
+    .shadow(color: Theme.shadowColor, radius: 14, y: 4)
+  }
+
+  private var centerActionStage: some View {
+    VStack(spacing: 14) {
+      let ctaShape = Capsule(style: .continuous)
+      Button {
+        model.presentOpenPanel(append: false)
+      } label: {
+        HStack(spacing: 8) {
+          Image(systemName: "play.fill")
+            .font(.system(size: 12, weight: .semibold))
+          Text("打开视频")
+            .font(.system(size: 14.5, weight: .semibold))
+        }
+        .foregroundStyle(Theme.primaryActionInk)
+        .padding(.horizontal, 24)
+        .frame(height: 46)
+        .background(ctaShape.fill(Theme.primaryActionFill))
+        .overlay(
+          ctaShape
+            .stroke(
+              isPrimaryCTAHovered ? Theme.energySpectrumGradient : LinearGradient(colors: [Color.clear], startPoint: .leading, endPoint: .trailing),
+              lineWidth: isPrimaryCTAHovered ? 1.5 : 0
+            )
+            .padding(-2)
+        )
+        .shadow(
+          color: isPrimaryCTAHovered ? Theme.energyBlue.opacity(0.42) : Theme.shadowColor,
+          radius: isPrimaryCTAHovered ? 18 : 12,
+          y: isPrimaryCTAHovered ? 4 : 6
+        )
+        .scaleEffect(isPrimaryCTAHovered ? 1.025 : 1.0)
+        .contentShape(ctaShape)
+        .animation(.spring(response: 0.26, dampingFraction: 0.80), value: isPrimaryCTAHovered)
+      }
+      .buttonStyle(SnappyButtonStyle())
+      .pointerCursor()
+      .onHover { isPrimaryCTAHovered = $0 }
+    }
   }
 
   private func bottomDockArea(showExpandToggle: Bool) -> some View {
-    let dockShape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+    let dockShape = RoundedRectangle(cornerRadius: 28, style: .continuous)
 
     return VStack(spacing: 0) {
       ScrollView(.horizontal, showsIndicators: false) {
@@ -232,19 +304,21 @@ struct HomeView: View {
         .padding(.vertical, 14)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
-      .peacockGlass(dockShape, isDock: true)
+      .energySurface(dockShape, style: .dock)
       .clipShape(dockShape)
       .overlay(
         dockShape.stroke(
           LinearGradient(
-            colors: [Theme.silk.opacity(0.45), Theme.silk.opacity(0.14)],
+            colors: colorScheme == .light
+              ? [Color.white.opacity(0.8), Theme.surfaceBorder]
+              : [Color.white.opacity(0.16), Color.white.opacity(0.05)],
             startPoint: .top,
             endPoint: .bottom
           ),
           lineWidth: 1
         )
       )
-      .shadow(color: Color(hex: 0x0A1518).opacity(0.48), radius: 24, y: 10)
+      .shadow(color: Theme.shadowColor, radius: 24, y: 10)
       .padding(.horizontal, 28)
       .padding(.bottom, showExpandToggle ? 12 : 26)
 
@@ -264,7 +338,7 @@ struct HomeView: View {
         .font(.system(size: 11, weight: .semibold))
         .foregroundStyle(Theme.secondaryText)
         .frame(width: 44, height: 22)
-        .peacockGlass(Capsule(style: .continuous))
+        .energySurface(Capsule(style: .continuous), style: .floating)
         .overlay(
           Capsule(style: .continuous)
             .stroke(Theme.surfaceBorder, lineWidth: 1)
@@ -289,7 +363,7 @@ struct HomeView: View {
             .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(Theme.secondaryText)
             .frame(width: 48, height: 22)
-            .peacockGlass(Capsule(style: .continuous))
+            .energySurface(Capsule(style: .continuous), style: .floating)
             .overlay(
               Capsule(style: .continuous)
                 .stroke(Theme.surfaceBorder, lineWidth: 1)
@@ -301,16 +375,19 @@ struct HomeView: View {
         .help("收起全部插件 (Esc)")
 
         HStack(alignment: .center, spacing: 10) {
-          HStack(alignment: .firstTextBaseline, spacing: 8) {
+          HStack(alignment: .center, spacing: 8) {
             Text("全部插件")
               .font(.title3.weight(.semibold))
-              .foregroundStyle(Theme.silkBright)
-            Text("共 \(allPlugins.count) 个")
-              .font(.caption)
-              .foregroundStyle(Theme.mutedIcon)
+              .foregroundStyle(Theme.primaryText)
+            Text("\(allPlugins.count)")
+              .font(.caption2.monospacedDigit().weight(.semibold))
+              .foregroundStyle(Theme.secondaryText)
+              .padding(.horizontal, 8)
+              .padding(.vertical, 2.5)
+              .background(Capsule(style: .continuous).fill(Theme.surfaceHigh))
           }
           Spacer()
-          MonochromeActionButton(title: "管理插件") {
+          EnergyActionButton(title: "管理插件") {
             model.pluginManager.isHomePluginsExpanded = false
             model.togglePlugins()
           }
@@ -362,8 +439,7 @@ struct HomeView: View {
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(Theme.peacockDeep.opacity(0.92))
-    .peacockGlass(Rectangle())
+    .energySurface(Rectangle(), style: .panel)
     .overlay(alignment: .top) {
       Rectangle()
         .fill(Theme.surfaceBorder)
@@ -372,7 +448,54 @@ struct HomeView: View {
   }
 }
 
+private struct PluginBrandTileCanvas: View {
+  let brand: PluginBrand
+  let isLight: Bool
+  let elevated: Bool
+  var isEnabled: Bool = true
+  var wordmarkSize: CGFloat = 35
+  var circleSize: CGFloat = 112
+  var circleOffset: CGSize = CGSize(width: 32, height: 16)
+  var horizontalPadding: CGFloat = 14
+  var blurRadius: CGFloat = 16
+
+  var body: some View {
+    let brandColor = Color(hex: brand.primaryHex)
+    let secondaryColor = Color(hex: brand.secondaryHex)
+    let primaryPlaneAlpha = isEnabled ? (isLight ? (elevated ? 0.34 : 0.22) : (elevated ? 0.34 : 0.20)) : 0.08
+    let secondaryPlaneAlpha = isEnabled ? (isLight ? (elevated ? 0.24 : 0.14) : (elevated ? 0.38 : 0.22)) : 0.08
+    let shadowAlpha = isEnabled ? (elevated ? (isLight ? 0.28 : 0.48) : (isLight ? 0.10 : 0.22)) : 0.0
+
+    ZStack {
+      (isLight ? Color(hex: 0xFFFFFF).opacity(0.68) : Color(hex: 0x161820).opacity(0.66))
+        .opacity(isEnabled ? 1.0 : 0.60)
+
+      Circle()
+        .fill(brandColor.opacity(primaryPlaneAlpha))
+        .frame(width: circleSize, height: circleSize)
+        .offset(x: -circleOffset.width, y: -circleOffset.height)
+        .blur(radius: blurRadius)
+
+      Circle()
+        .fill(secondaryColor.opacity(secondaryPlaneAlpha))
+        .frame(width: circleSize - 4, height: circleSize - 4)
+        .offset(x: circleOffset.width + 2, y: circleOffset.height + 4)
+        .blur(radius: blurRadius)
+
+      Text(brand.wordmark)
+        .font(.system(size: wordmarkSize, weight: .black, design: .rounded))
+        .tracking(-0.8)
+        .lineLimit(1)
+        .minimumScaleFactor(0.42)
+        .padding(.horizontal, horizontalPadding)
+        .foregroundStyle(brandColor.opacity(isEnabled ? 1.0 : 0.42))
+        .shadow(color: brandColor.opacity(shadowAlpha), radius: elevated ? 12 : 6, y: 2)
+    }
+  }
+}
+
 private struct DockPluginTile: View {
+  @Environment(\.colorScheme) private var colorScheme
   let brand: PluginBrand
   let isSelected: Bool
   let action: () -> Void
@@ -380,59 +503,35 @@ private struct DockPluginTile: View {
   @State private var isHovered = false
 
   var body: some View {
+    let isLight = colorScheme == .light
     let brandColor = Color(hex: brand.primaryHex)
-    let deepTint = Color(hex: brand.secondaryHex)
-    let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+    let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
     let elevated = isSelected || isHovered
 
     VStack(spacing: 6) {
       Button(action: action) {
-        ZStack {
-          LinearGradient(
-            colors: [
-              deepTint.opacity(0.92),
-              Color(hex: 0x1A2F35)
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-          )
-
-          RadialGradient(
-            colors: [
-              brandColor.opacity(elevated ? 0.36 : 0.18),
-              Color.clear
-            ],
-            center: .center,
-            startRadius: 6,
-            endRadius: 110
-          )
-
-          Text(brand.wordmark)
-            .font(.system(size: 36, weight: .black, design: .rounded))
-            .tracking(-0.8)
-            .lineLimit(1)
-            .minimumScaleFactor(0.42)
-            .padding(.horizontal, 14)
-            .foregroundStyle(brandColor)
-            .shadow(color: brandColor.opacity(elevated ? 0.56 : 0.30), radius: elevated ? 14 : 8, y: 2)
-        }
-        .frame(width: 152, height: 90)
+        PluginBrandTileCanvas(
+          brand: brand,
+          isLight: isLight,
+          elevated: elevated
+        )
+        .frame(width: 152, height: 88)
         .clipShape(shape)
         .overlay(
           shape.stroke(
             isSelected
-              ? Theme.silkBright.opacity(0.92)
-              : brandColor.opacity(isHovered ? 0.65 : 0.32),
-            lineWidth: isSelected ? 2.0 : (isHovered ? 1.4 : 1.0)
+              ? Theme.accent.opacity(0.85)
+              : (isHovered ? Theme.surfaceBorderStrong : Theme.surfaceBorder),
+            lineWidth: isSelected ? 1.8 : 1.0
           )
         )
         .shadow(
-          color: isSelected ? Theme.silk.opacity(0.24) : brandColor.opacity(isHovered ? 0.28 : 0.10),
+          color: isSelected ? Theme.energyBlue.opacity(0.26) : (isHovered ? brandColor.opacity(0.20) : Theme.shadowColor),
           radius: elevated ? 16 : 8,
           y: elevated ? 6 : 3
         )
         .offset(y: isSelected ? -4 : (isHovered ? -2 : 0))
-        .scaleEffect(isSelected ? 1.05 : (isHovered ? 1.025 : 1.0))
+        .scaleEffect(isSelected ? 1.045 : (isHovered ? 1.02 : 1.0))
         .animation(.spring(response: 0.24, dampingFraction: 0.80), value: isSelected)
         .animation(.spring(response: 0.24, dampingFraction: 0.80), value: isHovered)
         .contentShape(shape)
@@ -441,10 +540,10 @@ private struct DockPluginTile: View {
       .pointerCursor()
       .onHover { isHovered = $0 }
 
-      Circle()
-        .fill(Theme.silkBright.opacity(isSelected ? 0.92 : 0.0))
-        .frame(width: 5, height: 5)
-        .animation(.easeInOut(duration: 0.18), value: isSelected)
+      Capsule(style: .continuous)
+        .fill(isSelected ? Theme.accent : Color.clear)
+        .frame(width: isSelected ? 18 : 6, height: 3)
+        .animation(.spring(response: 0.24, dampingFraction: 0.82), value: isSelected)
     }
   }
 }
@@ -462,12 +561,16 @@ private struct DockUtilityButton: View {
       Image(systemName: icon)
         .font(.system(size: 12.5, weight: active ? .semibold : .regular))
         .foregroundStyle(active ? Theme.accent : (isHovered ? Theme.primaryText : Theme.secondaryText))
-        .frame(width: 28, height: 26)
+        .frame(width: 30, height: 28)
         .background(
-          Capsule(style: .continuous)
-            .fill(active ? Theme.activeBadgeBg : (isHovered ? Theme.pillBg : Color.clear))
+          Circle()
+            .fill(active ? Theme.energyContainer : (isHovered ? Theme.pillHoverBg : Color.clear))
         )
-        .contentShape(Capsule(style: .continuous))
+        .overlay(
+          Circle()
+            .stroke(active ? Theme.energyContainerBorder : Color.clear, lineWidth: 1)
+        )
+        .contentShape(Circle())
     }
     .buttonStyle(SnappyButtonStyle())
     .pointerCursor()
@@ -477,47 +580,32 @@ private struct DockUtilityButton: View {
 }
 
 private struct HomePluginGridTile: View {
+  @Environment(\.colorScheme) private var colorScheme
   let plugin: InstalledPlugin
   let action: () -> Void
 
   @State private var isHovered = false
 
   var body: some View {
+    let isLight = colorScheme == .light
     let brand = plugin.manifest.effectiveBrand
     let brandColor = Color(hex: brand.primaryHex)
-    let deepTint = Color(hex: brand.secondaryHex)
-    let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+    let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
 
     Button(action: action) {
       VStack(alignment: .leading, spacing: 8) {
         ZStack {
-          LinearGradient(
-            colors: [
-              deepTint.opacity(plugin.isEnabled ? 0.92 : 0.45),
-              Color(hex: 0x1A2F35).opacity(plugin.isEnabled ? 1.0 : 0.6)
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
+          PluginBrandTileCanvas(
+            brand: brand,
+            isLight: isLight,
+            elevated: isHovered,
+            isEnabled: plugin.isEnabled,
+            wordmarkSize: 34,
+            circleSize: 126,
+            circleOffset: CGSize(width: 36, height: 18),
+            horizontalPadding: 16,
+            blurRadius: 18
           )
-
-          RadialGradient(
-            colors: [
-              brandColor.opacity(plugin.isEnabled ? (isHovered ? 0.34 : 0.18) : 0.08),
-              Color.clear
-            ],
-            center: .center,
-            startRadius: 8,
-            endRadius: 120
-          )
-
-          Text(brand.wordmark)
-            .font(.system(size: 34, weight: .black, design: .rounded))
-            .tracking(-0.8)
-            .lineLimit(1)
-            .minimumScaleFactor(0.42)
-            .padding(.horizontal, 16)
-            .foregroundStyle(brandColor.opacity(plugin.isEnabled ? 1.0 : 0.45))
-            .shadow(color: brandColor.opacity(plugin.isEnabled ? (isHovered ? 0.52 : 0.28) : 0.0), radius: isHovered ? 14 : 8, y: 2)
 
           if !plugin.isEnabled {
             VStack {
@@ -526,9 +614,12 @@ private struct HomePluginGridTile: View {
                 Text("已停用")
                   .font(.caption2.weight(.medium))
                   .foregroundStyle(Theme.secondaryText)
-                  .padding(.horizontal, 7)
+                  .padding(.horizontal, 8)
                   .padding(.vertical, 2.5)
-                  .background(Color(hex: 0x122327).opacity(0.82), in: Capsule())
+                  .background(
+                    isLight ? Theme.surfaceHigh.opacity(0.92) : Theme.mediaScrim.opacity(0.82),
+                    in: Capsule()
+                  )
                   .padding(8)
               }
               Spacer()
@@ -540,12 +631,12 @@ private struct HomePluginGridTile: View {
         .clipShape(shape)
         .overlay(
           shape.stroke(
-            isHovered ? Theme.silkBright.opacity(0.75) : brandColor.opacity(plugin.isEnabled ? 0.32 : 0.16),
-            lineWidth: isHovered ? 1.6 : 1.0
+            isHovered ? Theme.surfaceBorderStrong : Theme.surfaceBorder,
+            lineWidth: isHovered ? 1.4 : 1.0
           )
         )
         .shadow(
-          color: isHovered ? brandColor.opacity(0.24) : Color(hex: 0x0A1518).opacity(0.32),
+          color: isHovered ? brandColor.opacity(0.22) : Theme.shadowColor,
           radius: isHovered ? 16 : 8,
           y: isHovered ? 6 : 3
         )

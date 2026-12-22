@@ -1,32 +1,22 @@
 import AppKit
 import SwiftUI
 
-enum Theme {
-  // 孔雀墨青 (#2F4F56) × 旧绢米 (#D9D0C3)
-  static let peacockDeep = Color(hex: 0x16292D)
-  static let peacockSurface = Color(hex: 0x1F363C)
-  static let silk = Color(hex: 0xD9D0C3)
-  static let silkBright = Color(hex: 0xF2ECE2)
-  static let silkWarm = Color(hex: 0xC6B8A3)
-  static let inkOnSilk = Color(hex: 0x16292D)
+extension AppAppearanceMode {
+  var preferredColorScheme: ColorScheme {
+    switch self {
+    case .dark: .dark
+    case .light: .light
+    }
+  }
+}
 
-  static let dockGlassMaterialOpacity: Double = 0.56
-  static let dockGlassFill = Color(hex: 0x243F46).opacity(0.20)
-  static let glassMaterialOpacity: Double = 0.66
-  static let glassFill = Color(hex: 0x243F46).opacity(0.32)
-  static let pillBg = Color(hex: 0xD9D0C3).opacity(0.11)
-  static let pillHoverBg = Color(hex: 0xD9D0C3).opacity(0.20)
-
-  static let accent = Color(hex: 0xF2ECE2)
-  static let primaryText = Color(hex: 0xF3EDE4).opacity(0.95)
-  static let secondaryText = Color(hex: 0xD9D0C3).opacity(0.78)
-  static let mutedIcon = Color(hex: 0xD9D0C3).opacity(0.56)
-  static let activeBadgeBg = Color(hex: 0xD9D0C3).opacity(0.22)
-  static let currentRowBg = Color(hex: 0xD9D0C3).opacity(0.16)
-  static let currentRowBorder = Color(hex: 0xD9D0C3).opacity(0.42)
-  static let sliderFill = Color(hex: 0xD9D0C3)
-  static let sliderTrack = Color(hex: 0xD9D0C3).opacity(0.24)
-  static let surfaceBorder = Color(hex: 0xD9D0C3).opacity(0.24)
+private extension NSColor {
+  convenience init(hex: UInt32, alpha: Double = 1.0) {
+    let r = Double((hex >> 16) & 0xFF) / 255.0
+    let g = Double((hex >> 8) & 0xFF) / 255.0
+    let b = Double(hex & 0xFF) / 255.0
+    self.init(srgbRed: r, green: g, blue: b, alpha: alpha)
+  }
 }
 
 extension Color {
@@ -36,161 +26,164 @@ extension Color {
     let b = Double(hex & 0xFF) / 255.0
     self.init(red: r, green: g, blue: b, opacity: alpha)
   }
-}
 
-struct PeacockSilkBackdrop: View {
-  var body: some View {
-    TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
-      let t = timeline.date.timeIntervalSinceReferenceDate
-      let waveA = sin(t * 0.22)
-      let waveB = cos(t * 0.16 + 1.1)
-      let waveC = sin(t * 0.11 + 2.4)
+  static func dynamic(dark: NSColor, light: NSColor) -> Color {
+    Color(nsColor: NSColor(name: nil) { appearance in
+      let match = appearance.bestMatch(from: [.darkAqua, .aqua])
+      return match == .aqua ? light : dark
+    })
+  }
 
-      GeometryReader { geo in
-        let w = geo.size.width
-        let h = geo.size.height
-
-        ZStack {
-          LinearGradient(
-            colors: [
-              Color(hex: 0x162A2F),
-              Color(
-                red: (44.0 + 7.0 * waveA) / 255.0,
-                green: (76.0 + 9.0 * waveB) / 255.0,
-                blue: (83.0 + 8.0 * waveA) / 255.0
-              ),
-              Color(hex: 0x1E353B)
-            ],
-            startPoint: UnitPoint(x: 0.05 + 0.08 * waveB, y: 0.0),
-            endPoint: UnitPoint(x: 0.95 - 0.08 * waveA, y: 1.0)
-          )
-
-          RadialGradient(
-            colors: [
-              Color(hex: 0x4E7D86).opacity(0.32 + 0.08 * waveA),
-              Color.clear
-            ],
-            center: UnitPoint(x: 0.76 + 0.08 * waveB, y: 0.16 + 0.06 * waveC),
-            startRadius: 20,
-            endRadius: max(w, h) * 0.65
-          )
-
-          RadialGradient(
-            colors: [
-              Theme.silk.opacity(0.28 + 0.07 * waveB),
-              Theme.silkWarm.opacity(0.14 + 0.05 * waveC),
-              Color.clear
-            ],
-            center: UnitPoint(x: 0.84 - 0.07 * waveA, y: 0.86 - 0.05 * waveB),
-            startRadius: 20,
-            endRadius: max(w, h) * 0.70
-          )
-
-          RadialGradient(
-            colors: [
-              Color(hex: 0x3D6870).opacity(0.18 + 0.06 * waveC),
-              Color.clear
-            ],
-            center: UnitPoint(x: 0.18 + 0.06 * waveA, y: 0.78 - 0.06 * waveC),
-            startRadius: 20,
-            endRadius: max(w, h) * 0.56
-          )
-
-          Canvas { context, size in
-            let ribbonCount = 30
-            for i in 0..<ribbonCount {
-              let frac = Double(i) / Double(max(ribbonCount - 1, 1))
-              let phase = t * 0.42 + frac * 3.8
-              let drift = sin(phase) * size.height * 0.048
-              let sway = cos(phase * 0.78 + 0.9) * size.width * 0.045
-              let yOffset = (frac - 0.5) * size.height * 0.44 + drift
-              let xShift = frac * size.width * 0.16 + sway
-
-              var path = Path()
-              path.move(to: CGPoint(x: -size.width * 0.08 + xShift, y: size.height * 0.18 + yOffset))
-              path.addCurve(
-                to: CGPoint(x: size.width * 1.08, y: size.height * 0.62 - yOffset * 0.62),
-                control1: CGPoint(
-                  x: size.width * 0.28 + xShift,
-                  y: size.height * 0.80 + yOffset * 0.55 + sin(phase * 0.9) * size.height * 0.05
-                ),
-                control2: CGPoint(
-                  x: size.width * 0.68 - xShift * 0.4,
-                  y: size.height * 0.10 - yOffset * 0.42 + cos(phase * 0.85) * size.height * 0.05
-                )
-              )
-
-              let breath = 0.82 + 0.18 * sin(t * 0.32 + frac * 4.2)
-              let color = i < 15
-                ? Color(hex: 0x62949E).opacity((0.16 - frac * 0.05) * breath)
-                : Theme.silk.opacity((0.06 + (frac - 0.5) * 0.15) * breath)
-              let strokeWidth = 0.8 + 0.35 * sin(frac * .pi)
-              context.stroke(path, with: .color(color), lineWidth: strokeWidth)
-            }
-          }
-          .allowsHitTesting(false)
-        }
-        .frame(width: w, height: h)
-      }
-    }
-    .ignoresSafeArea()
-    .allowsHitTesting(false)
+  static func dynamicHex(
+    dark: UInt32, darkAlpha: Double = 1.0,
+    light: UInt32, lightAlpha: Double = 1.0
+  ) -> Color {
+    dynamic(
+      dark: NSColor(hex: dark, alpha: darkAlpha),
+      light: NSColor(hex: light, alpha: lightAlpha)
+    )
   }
 }
 
-struct ChannelAmbientBackdrop: View {
-  var body: some View {
-    GeometryReader { geo in
-      let w = geo.size.width
-      let h = geo.size.height
+enum Theme {
+  // MARK: - Neutral Surface Ladder (Dark Obsidian / Daylight Porcelain)
+  static let canvas = Color.dynamicHex(dark: 0x0D0E12, light: 0xF6F8FC)
+  static let surfaceLow = Color.dynamicHex(dark: 0x14161B, light: 0xEFF3F9)
+  static let surface = Color.dynamicHex(dark: 0xFFFFFF, darkAlpha: 0.065, light: 0xFFFFFF, lightAlpha: 0.46)
+  static let surfaceHigh = Color.dynamicHex(dark: 0xFFFFFF, darkAlpha: 0.105, light: 0x0F172A, lightAlpha: 0.065)
+  static let surfaceHover = Color.dynamicHex(dark: 0xFFFFFF, darkAlpha: 0.165, light: 0x0F172A, lightAlpha: 0.115)
 
-      ZStack {
-        LinearGradient(
-          colors: [
-            Color(hex: 0x172B30),
-            Color(hex: 0x243F46),
-            Color(hex: 0x1A3035)
-          ],
-          startPoint: .topLeading,
-          endPoint: .bottomTrailing
-        )
+  // MARK: - Ink Hierarchy
+  static let brightText = Color.dynamicHex(dark: 0xFFFFFF, light: 0x111318)
+  static let primaryText = Color.dynamicHex(dark: 0xF1F3F4, darkAlpha: 0.96, light: 0x1F2229, lightAlpha: 0.96)
+  static let secondaryText = Color.dynamicHex(dark: 0x9AA0A6, light: 0x5F6368)
+  static let mutedIcon = Color.dynamicHex(dark: 0x71767F, light: 0x80868B)
+  static let primaryActionFill = Color.dynamicHex(dark: 0xF1F3F4, light: 0x1A1D24)
+  static let primaryActionInk = Color.dynamicHex(dark: 0x0D0E12, light: 0xFFFFFF)
 
-        RadialGradient(
-          colors: [
-            Color(hex: 0x456D76).opacity(0.24),
-            Color.clear
-          ],
-          center: UnitPoint(x: 0.22, y: 0.10),
-          startRadius: 20,
-          endRadius: max(w, h) * 0.55
-        )
+  // MARK: - Always-On-Media Tokens (for text/scrims over video frames or cover art)
+  static let mediaScrim = Color(hex: 0x0A0B0E)
+  static let onMediaText = Color(hex: 0xFFFFFF)
+  static let onMediaSecondary = Color(hex: 0xE8EAED).opacity(0.86)
 
-        RadialGradient(
-          colors: [
-            Theme.silk.opacity(0.15),
-            Color.clear
-          ],
-          center: UnitPoint(x: 0.88, y: 0.86),
-          startRadius: 20,
-          endRadius: max(w, h) * 0.60
-        )
-      }
-      .frame(width: w, height: h)
+  // MARK: - Hand-Calibrated Hue-Shifting Energy Palette
+  static let energyBlue = Color.dynamicHex(dark: 0x4C8DF6, light: 0x1A73E8)
+  static let energySky = Color.dynamicHex(dark: 0x7CACF8, light: 0x3B82F6)
+  static let energyCyan = Color.dynamicHex(dark: 0x5CE1E6, light: 0x06B6D4)
+  static let energyIris = Color.dynamicHex(dark: 0xA78BFA, light: 0x8B5CF6)
+  static let energyCoral = Color.dynamicHex(dark: 0xFF7B89, light: 0xEA4335)
+  static let energyAmber = Color.dynamicHex(dark: 0xFFD966, light: 0xF59E0B)
+  static let energyMint = Color.dynamicHex(dark: 0x4ADE80, light: 0x10B981)
+  static let statusInactive = Color.dynamicHex(dark: 0xF87171, light: 0xEF4444)
+  static let accent = Color.dynamicHex(dark: 0xA8C7FA, light: 0x1A73E8)
+
+  static let energyContainer = Color.dynamicHex(dark: 0x3B82F6, darkAlpha: 0.28, light: 0x1A73E8, lightAlpha: 0.16)
+  static let energyContainerHover = Color.dynamicHex(dark: 0x3B82F6, darkAlpha: 0.36, light: 0x1A73E8, lightAlpha: 0.22)
+  static let energyContainerBorder = Color.dynamicHex(dark: 0x7CACF8, darkAlpha: 0.38, light: 0x1A73E8, lightAlpha: 0.28)
+
+  static var energyBeamGradient: LinearGradient {
+    LinearGradient(
+      colors: [energyBlue, energySky, energyCyan],
+      startPoint: .leading,
+      endPoint: .trailing
+    )
+  }
+
+  static var energySpectrumGradient: LinearGradient {
+    LinearGradient(
+      colors: [energyBlue, energyIris, energyCoral, energyAmber, energyCyan],
+      startPoint: .topLeading,
+      endPoint: .bottomTrailing
+    )
+  }
+
+  // MARK: - Hairlines, Pills & Shadows
+  static let pillBg = Color.dynamicHex(dark: 0xFFFFFF, darkAlpha: 0.065, light: 0x0F172A, lightAlpha: 0.055)
+  static let pillHoverBg = Color.dynamicHex(dark: 0xFFFFFF, darkAlpha: 0.12, light: 0x0F172A, lightAlpha: 0.10)
+  static let currentRowBg = Color.dynamicHex(dark: 0x3B82F6, darkAlpha: 0.22, light: 0x1A73E8, lightAlpha: 0.14)
+  static let currentRowBorder = Color.dynamicHex(dark: 0x7CACF8, darkAlpha: 0.36, light: 0x1A73E8, lightAlpha: 0.30)
+  static let sliderFill = Color.dynamicHex(dark: 0xE8EAED, light: 0x1F2229)
+  static let sliderTrack = Color.dynamicHex(dark: 0xFFFFFF, darkAlpha: 0.16, light: 0x0F172A, lightAlpha: 0.13)
+  static let surfaceBorder = Color.dynamicHex(dark: 0xFFFFFF, darkAlpha: 0.12, light: 0x0F172A, lightAlpha: 0.10)
+  static let surfaceBorderStrong = Color.dynamicHex(dark: 0xFFFFFF, darkAlpha: 0.22, light: 0x0F172A, lightAlpha: 0.18)
+  static let destructiveTint = Color.dynamicHex(dark: 0xFF8A95, light: 0xD93025)
+  static let shadowColor = Color.dynamicHex(dark: 0x0A0B0E, darkAlpha: 0.50, light: 0x0F172A, lightAlpha: 0.15)
+  static let modalScrim = Color.dynamicHex(dark: 0x0A0B0E, darkAlpha: 0.64, light: 0x0F172A, lightAlpha: 0.30)
+}
+
+enum EnergySurfaceStyle {
+  case floating
+  case panel
+  case dock
+  case bar
+
+  fileprivate func materialOpacity(for scheme: ColorScheme) -> Double {
+    switch (scheme, self) {
+    case (.dark, .dock), (.light, .dock): return 0.84
+    case (.dark, .floating), (.light, .floating): return 0.86
+    case (.dark, .panel), (.light, .panel): return 0.88
+    case (.dark, .bar), (.light, .bar): return 0.88
+    @unknown default: return 0.86
     }
-    .ignoresSafeArea()
-    .allowsHitTesting(false)
+  }
+
+  fileprivate func tintFill(for scheme: ColorScheme) -> Color {
+    switch (scheme, self) {
+    case (.dark, .dock): return Color(hex: 0x0E1016).opacity(0.16)
+    case (.dark, .floating): return Color(hex: 0x0E1016).opacity(0.22)
+    case (.dark, .panel): return Color(hex: 0x0D0F15).opacity(0.24)
+    case (.dark, .bar): return Color(hex: 0x0D0F15).opacity(0.22)
+    case (.light, .dock): return Color(hex: 0xFFFFFF).opacity(0.20)
+    case (.light, .floating): return Color(hex: 0xFFFFFF).opacity(0.24)
+    case (.light, .panel): return Color(hex: 0xF8FAFF).opacity(0.26)
+    case (.light, .bar): return Color(hex: 0xF8FAFF).opacity(0.24)
+    @unknown default: return Color(hex: 0x0E1016).opacity(0.22)
+    }
+  }
+}
+
+private struct EnergySurfaceModifier<S: InsettableShape>: ViewModifier {
+  @Environment(\.colorScheme) private var colorScheme
+  let shape: S
+  let style: EnergySurfaceStyle
+
+  func body(content: Content) -> some View {
+    let isLight = colorScheme == .light
+    let sheenGradient = LinearGradient(
+      colors: isLight
+        ? [Color.white.opacity(0.32), Color.white.opacity(0.06), Color.clear]
+        : [Color.white.opacity(0.08), Color.clear, Color.white.opacity(0.02)],
+      startPoint: .top,
+      endPoint: .bottom
+    )
+    let rimGradient = LinearGradient(
+      colors: isLight
+        ? [Color.white.opacity(0.72), Color.white.opacity(0.22)]
+        : [Color.white.opacity(0.22), Color.white.opacity(0.06)],
+      startPoint: .top,
+      endPoint: .bottom
+    )
+
+    content.background(
+      ZStack {
+        if style == .panel {
+          shape.fill(.regularMaterial)
+            .opacity(style.materialOpacity(for: colorScheme))
+        } else {
+          shape.fill(.thinMaterial)
+            .opacity(style.materialOpacity(for: colorScheme))
+        }
+        shape.fill(style.tintFill(for: colorScheme))
+        shape.fill(sheenGradient)
+        shape.strokeBorder(rimGradient, lineWidth: 0.75)
+      }
+    )
   }
 }
 
 extension View {
-  func peacockGlass<S: Shape>(_ shape: S, isDock: Bool = false) -> some View {
-    background(
-      ZStack {
-        shape.fill(.ultraThinMaterial)
-          .opacity(isDock ? Theme.dockGlassMaterialOpacity : Theme.glassMaterialOpacity)
-        shape.fill(isDock ? Theme.dockGlassFill : Theme.glassFill)
-      }
-    )
+  func energySurface<S: InsettableShape>(_ shape: S, style: EnergySurfaceStyle = .floating) -> some View {
+    modifier(EnergySurfaceModifier(shape: shape, style: style))
   }
 
   func pointerCursor(_ enabled: Bool = true) -> some View {
@@ -257,12 +250,237 @@ private struct PointerCursorModifier: ViewModifier {
 struct SnappyButtonStyle: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
     configuration.label
-      .scaleEffect(configuration.isPressed ? 0.93 : 1.0)
+      .scaleEffect(configuration.isPressed ? 0.94 : 1.0)
       .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
   }
 }
 
-struct MonochromeTabPill: View {
+// MARK: - Energy Visual Components & Backdrops
+
+struct EnergySparkMark: View {
+  var size: CGFloat = 16
+
+  var body: some View {
+    Path { path in
+      let mid = size / 2
+      let inner = size * 0.17
+      path.move(to: CGPoint(x: mid, y: 0))
+      path.addQuadCurve(
+        to: CGPoint(x: size, y: mid),
+        control: CGPoint(x: mid + inner, y: mid - inner)
+      )
+      path.addQuadCurve(
+        to: CGPoint(x: mid, y: size),
+        control: CGPoint(x: mid + inner, y: mid + inner)
+      )
+      path.addQuadCurve(
+        to: CGPoint(x: 0, y: mid),
+        control: CGPoint(x: mid - inner, y: mid + inner)
+      )
+      path.addQuadCurve(
+        to: CGPoint(x: mid, y: 0),
+        control: CGPoint(x: mid - inner, y: mid - inner)
+      )
+      path.closeSubpath()
+    }
+    .fill(Theme.energySpectrumGradient)
+    .frame(width: size, height: size)
+    .shadow(color: Theme.energyBlue.opacity(0.40), radius: size * 0.35)
+  }
+}
+
+struct EnergyFieldBackdrop: View {
+  @Environment(\.colorScheme) private var colorScheme
+  var isEnergized: Bool = false
+
+  var body: some View {
+    let isLight = colorScheme == .light
+    let energyBoost: Double = isEnergized ? 1.48 : 1.0
+
+    let baseColor = isLight ? Color(hex: 0xF6F8FC) : Color(hex: 0x0D0E12)
+    let coolPrimary = isLight ? Color(hex: 0x60A5FA) : Color(hex: 0x4C8DF6)
+    let coolSecondary = isLight ? Color(hex: 0x22D3EE) : Color(hex: 0x5CE1E6)
+    let warmPrimary = isLight ? Color(hex: 0xFB7185) : Color(hex: 0xFF7B89)
+    let warmSecondary = isLight ? Color(hex: 0xFCD34D) : Color(hex: 0xFFD966)
+    let irisColor = Color(hex: 0xA78BFA)
+
+    let filamentBlue = isLight ? Color(hex: 0x2563EB) : Color(hex: 0x4C8DF6)
+    let filamentCyan = isLight ? Color(hex: 0x06B6D4) : Color(hex: 0x5CE1E6)
+    let filamentIris = isLight ? Color(hex: 0x8B5CF6) : Color(hex: 0xA78BFA)
+
+    TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+      let t = timeline.date.timeIntervalSinceReferenceDate
+      let waveA = sin(t * 0.24)
+      let waveB = cos(t * 0.18 + 1.2)
+      let waveC = sin(t * 0.13 + 2.5)
+
+      GeometryReader { geo in
+        let w = geo.size.width
+        let h = geo.size.height
+
+        ZStack {
+          baseColor
+
+          // Cool periwinkle-to-cyan energy plane
+          RadialGradient(
+            colors: [
+              coolPrimary.opacity(min((isLight ? 0.24 : 0.22) * energyBoost, 0.42) + 0.04 * waveA),
+              coolSecondary.opacity(min((isLight ? 0.13 : 0.11) * energyBoost, 0.26) + 0.03 * waveB),
+              Color.clear
+            ],
+            center: UnitPoint(x: 0.28 + 0.09 * waveB, y: 0.24 + 0.07 * waveA),
+            startRadius: 20,
+            endRadius: max(w, h) * 0.68
+          )
+
+          // Warm coral-amber counter-plane
+          RadialGradient(
+            colors: [
+              warmPrimary.opacity(min((isLight ? 0.16 : 0.14) * energyBoost, 0.32) + 0.03 * waveC),
+              warmSecondary.opacity(min((isLight ? 0.12 : 0.08) * energyBoost, 0.22) + 0.02 * waveB),
+              Color.clear
+            ],
+            center: UnitPoint(x: 0.78 - 0.08 * waveA, y: 0.74 - 0.07 * waveC),
+            startRadius: 20,
+            endRadius: max(w, h) * 0.65
+          )
+
+          // Third-color intersection bloom (Iris)
+          RadialGradient(
+            colors: [
+              irisColor.opacity(min((isLight ? 0.18 : 0.16) * energyBoost, 0.34) + 0.04 * waveB),
+              Color.clear
+            ],
+            center: UnitPoint(x: 0.52 + 0.06 * waveC, y: 0.48 + 0.05 * waveA),
+            startRadius: 12,
+            endRadius: max(w, h) * 0.48
+          )
+
+          // 5 luminous energy horizon filaments
+          Canvas { context, size in
+            let filamentCount = 5
+            for i in 0..<filamentCount {
+              let frac = Double(i) / Double(filamentCount - 1)
+              let phase = t * 0.36 + frac * 1.45
+              let lift = sin(phase) * size.height * 0.036
+              let yBase = size.height * (0.42 + (frac - 0.5) * 0.14) + lift
+
+              var path = Path()
+              path.move(to: CGPoint(x: -size.width * 0.06, y: yBase + cos(phase * 0.8) * 18))
+              path.addCurve(
+                to: CGPoint(x: size.width * 1.06, y: yBase - sin(phase * 0.75) * 20),
+                control1: CGPoint(
+                  x: size.width * 0.34,
+                  y: yBase - size.height * 0.10 + sin(phase * 1.1) * 24
+                ),
+                control2: CGPoint(
+                  x: size.width * 0.68,
+                  y: yBase + size.height * 0.10 + cos(phase * 0.95) * 24
+                )
+              )
+
+              let baseAlpha = isLight ? 0.19 : 0.14
+              let breath = isLight ? 0.07 : 0.08
+              let alpha = (baseAlpha + breath * sin(t * 0.45 + frac * 2.1)) * (isEnergized ? 1.55 : 1.0)
+              let gradient = Gradient(colors: [
+                Color.clear,
+                filamentBlue.opacity(alpha),
+                filamentCyan.opacity(alpha * 1.15),
+                filamentIris.opacity(alpha * 0.9),
+                Color.clear
+              ])
+              context.stroke(
+                path,
+                with: .linearGradient(
+                  gradient,
+                  startPoint: CGPoint(x: 0, y: yBase),
+                  endPoint: CGPoint(x: size.width, y: yBase)
+                ),
+                lineWidth: 1.0 + 0.45 * sin(frac * .pi)
+              )
+            }
+          }
+          .allowsHitTesting(false)
+        }
+        .frame(width: w, height: h)
+      }
+    }
+    .animation(.easeInOut(duration: 0.35), value: isEnergized)
+    .ignoresSafeArea()
+    .allowsHitTesting(false)
+  }
+}
+
+struct EnergyChannelBackdrop: View {
+  @Environment(\.colorScheme) private var colorScheme
+
+  var body: some View {
+    let isLight = colorScheme == .light
+    let baseColor = isLight ? Color(hex: 0xF6F8FC) : Color(hex: 0x0D0E12)
+    let coolMist = isLight ? Color(hex: 0x60A5FA).opacity(0.12) : Color(hex: 0x4C8DF6).opacity(0.10)
+    let cyanMist = isLight ? Color(hex: 0x22D3EE).opacity(0.06) : Color(hex: 0x5CE1E6).opacity(0.05)
+
+    GeometryReader { geo in
+      let w = geo.size.width
+      let h = geo.size.height
+
+      ZStack {
+        baseColor
+
+        RadialGradient(
+          colors: [coolMist, cyanMist, Color.clear],
+          center: UnitPoint(x: 0.5, y: 0.04),
+          startRadius: 10,
+          endRadius: max(w, h) * 0.65
+        )
+      }
+      .frame(width: w, height: h)
+    }
+    .ignoresSafeArea()
+    .allowsHitTesting(false)
+  }
+}
+
+struct EnergyShimmerLine: View {
+  var height: CGFloat = 2.5
+
+  @State private var phase: CGFloat = -0.6
+
+  var body: some View {
+    GeometryReader { geo in
+      let width = max(geo.size.width, 1)
+      ZStack(alignment: .leading) {
+        Rectangle()
+          .fill(Theme.surfaceBorder)
+
+        LinearGradient(
+          colors: [
+            Color.clear,
+            Theme.energyBlue,
+            Theme.energyCyan,
+            Theme.energyIris,
+            Color.clear
+          ],
+          startPoint: .leading,
+          endPoint: .trailing
+        )
+        .frame(width: width * 0.55)
+        .offset(x: phase * width)
+      }
+    }
+    .frame(height: height)
+    .clipped()
+    .onAppear {
+      withAnimation(.easeInOut(duration: 1.25).repeatForever(autoreverses: false)) {
+        phase = 1.15
+      }
+    }
+  }
+}
+
+// MARK: - Capsule Components
+
+struct EnergySegmentPill: View {
   let title: String
   let active: Bool
   let action: () -> Void
@@ -270,23 +488,22 @@ struct MonochromeTabPill: View {
   @State private var isHovered = false
 
   var body: some View {
-    let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+    let shape = Capsule(style: .continuous)
     Button(action: action) {
       Text(title)
-        .font(.caption.weight(active ? .semibold : .regular))
+        .font(.caption.weight(active ? .semibold : .medium))
         .foregroundStyle(active ? Theme.accent : (isHovered ? Theme.primaryText : Theme.secondaryText))
         .frame(maxWidth: .infinity)
         .padding(.vertical, 6)
         .background(
           shape
-            .fill(active ? Theme.activeBadgeBg : (isHovered ? Theme.pillHoverBg : Theme.pillBg))
+            .fill(active ? Theme.energyContainer : (isHovered ? Theme.pillHoverBg : Color.clear))
             .overlay(
-              shape
-                .stroke(active ? Theme.currentRowBorder : Color.clear, lineWidth: 1)
+              shape.stroke(active ? Theme.energyContainerBorder : Color.clear, lineWidth: 1)
             )
         )
         .contentShape(shape)
-        .brightness(active && isHovered ? 0.05 : 0)
+        .animation(.easeOut(duration: 0.14), value: active)
         .animation(.easeOut(duration: 0.12), value: isHovered)
     }
     .buttonStyle(SnappyButtonStyle())
@@ -295,7 +512,7 @@ struct MonochromeTabPill: View {
   }
 }
 
-struct MonochromeChoicePill: View {
+struct EnergyChoicePill: View {
   let title: String
   let selected: Bool
   let action: () -> Void
@@ -303,24 +520,23 @@ struct MonochromeChoicePill: View {
   @State private var isHovered = false
 
   var body: some View {
-    let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+    let shape = Capsule(style: .continuous)
     Button(action: action) {
       Text(title)
-        .font(.caption2.weight(selected ? .semibold : .regular))
+        .font(.caption2.weight(selected ? .semibold : .medium))
         .foregroundStyle(selected ? Theme.accent : (isHovered ? Theme.primaryText : Theme.secondaryText))
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4.5)
         .background(
           shape
-            .fill(selected ? Theme.activeBadgeBg : (isHovered ? Theme.pillHoverBg : Theme.pillBg))
+            .fill(selected ? Theme.energyContainer : (isHovered ? Theme.pillHoverBg : Theme.pillBg))
             .overlay(
-              shape
-                .stroke(selected ? Theme.currentRowBorder : Color.clear, lineWidth: 1)
+              shape.stroke(selected ? Theme.energyContainerBorder : Theme.surfaceBorder, lineWidth: 1)
             )
         )
         .contentShape(shape)
-        .brightness(selected && isHovered ? 0.05 : 0)
         .animation(.easeOut(duration: 0.12), value: isHovered)
+        .animation(.easeOut(duration: 0.12), value: selected)
     }
     .buttonStyle(SnappyButtonStyle())
     .onHover { isHovered = $0 }
@@ -328,33 +544,88 @@ struct MonochromeChoicePill: View {
   }
 }
 
-struct MonochromeActionButton: View {
+struct EnergyActionButton: View {
   let title: String
+  var icon: String? = nil
   let action: () -> Void
 
   @State private var isHovered = false
 
   var body: some View {
-    let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+    let shape = Capsule(style: .continuous)
     Button(action: action) {
-      Text(title)
-        .font(.caption)
-        .foregroundStyle(isHovered ? Theme.accent : Theme.primaryText)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .background(
-          shape
-            .fill(isHovered ? Theme.pillHoverBg : Theme.pillBg)
-            .overlay(
-              shape
-                .stroke(isHovered ? Theme.currentRowBorder : Theme.surfaceBorder.opacity(0.6), lineWidth: 1)
-            )
-        )
-        .contentShape(shape)
-        .animation(.easeOut(duration: 0.12), value: isHovered)
+      HStack(spacing: 5) {
+        if let icon, !icon.isEmpty {
+          Image(systemName: icon)
+            .font(.system(size: 11, weight: .medium))
+        }
+        Text(title)
+          .font(.caption.weight(.medium))
+      }
+      .foregroundStyle(isHovered ? Theme.brightText : Theme.primaryText)
+      .padding(.horizontal, 11)
+      .padding(.vertical, 5.5)
+      .background(
+        shape
+          .fill(isHovered ? Theme.surfaceHover : Theme.surfaceHigh)
+          .overlay(
+            shape.stroke(isHovered ? Theme.surfaceBorderStrong : Theme.surfaceBorder, lineWidth: 1)
+          )
+      )
+      .contentShape(shape)
+      .animation(.easeOut(duration: 0.12), value: isHovered)
     }
     .buttonStyle(SnappyButtonStyle())
     .onHover { isHovered = $0 }
     .pointerCursor()
+  }
+}
+
+struct EnergyPrimaryButton: View {
+  @Environment(\.colorScheme) private var colorScheme
+  let title: String
+  var icon: String? = nil
+  var isLoading: Bool = false
+  var disabled: Bool = false
+  let action: () -> Void
+
+  @State private var isHovered = false
+
+  var body: some View {
+    let shape = Capsule(style: .continuous)
+    let isInteractive = !disabled && !isLoading
+    Button(action: action) {
+      HStack(spacing: 6) {
+        if isLoading {
+          ProgressView()
+            .controlSize(.small)
+            .colorScheme(colorScheme == .dark ? .light : .dark)
+        } else if let icon, !icon.isEmpty {
+          Image(systemName: icon)
+            .font(.system(size: 11.5, weight: .semibold))
+        }
+        Text(title)
+          .font(.caption.weight(.semibold))
+      }
+      .foregroundStyle(Theme.primaryActionInk)
+      .padding(.horizontal, 16)
+      .padding(.vertical, 7)
+      .background(
+        shape.fill(Theme.primaryActionFill.opacity(isLoading ? 0.80 : 1.0))
+      )
+      .shadow(
+        color: isHovered && isInteractive ? Theme.energySky.opacity(0.32) : Color.clear,
+        radius: 10,
+        y: 2
+      )
+      .scaleEffect(isHovered && isInteractive ? 1.02 : 1.0)
+      .contentShape(shape)
+      .animation(.spring(response: 0.22, dampingFraction: 0.82), value: isHovered)
+    }
+    .buttonStyle(SnappyButtonStyle())
+    .disabled(!isInteractive)
+    .opacity(disabled && !isLoading ? 0.42 : 1.0)
+    .onHover { isHovered = $0 }
+    .pointerCursor(isInteractive)
   }
 }

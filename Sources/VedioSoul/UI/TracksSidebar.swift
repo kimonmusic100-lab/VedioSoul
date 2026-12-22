@@ -7,15 +7,21 @@ struct TracksTabView: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 18) {
         audioSection
-        Divider().opacity(0.4)
+        sectionDivider
         subtitleSection
-        Divider().opacity(0.4)
+        sectionDivider
         subtitleDelaySection
-        Divider().opacity(0.4)
+        sectionDivider
         subtitleStyleSection
       }
-      .padding(12)
+      .padding(14)
     }
+  }
+
+  private var sectionDivider: some View {
+    Rectangle()
+      .fill(Theme.surfaceBorder)
+      .frame(height: 1)
   }
 
   // MARK: - Audio Tracks
@@ -95,14 +101,19 @@ struct TracksTabView: View {
             Text(model.isSubtitleVisible ? "显示" : "隐藏")
               .font(.caption2.weight(.medium))
               .foregroundStyle(model.isSubtitleVisible ? Theme.accent : Theme.mutedIcon)
-              .padding(.horizontal, 7)
-              .padding(.vertical, 3)
+              .padding(.horizontal, 9)
+              .padding(.vertical, 3.5)
               .background(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                  .fill(model.isSubtitleVisible ? Theme.activeBadgeBg : Color.white.opacity(0.06))
+                Capsule(style: .continuous)
+                  .fill(model.isSubtitleVisible ? Theme.energyContainer : Theme.pillBg)
+              )
+              .overlay(
+                Capsule(style: .continuous)
+                  .stroke(model.isSubtitleVisible ? Theme.energyContainerBorder : Theme.surfaceBorder, lineWidth: 1)
               )
           }
           .buttonStyle(.plain)
+          .pointerCursor()
           .help("显示/隐藏字幕 (V)")
 
           Button {
@@ -111,14 +122,19 @@ struct TracksTabView: View {
             Label("外挂", systemImage: "plus")
               .font(.caption2.weight(.medium))
               .foregroundStyle(Theme.primaryText)
-              .padding(.horizontal, 7)
-              .padding(.vertical, 3)
+              .padding(.horizontal, 9)
+              .padding(.vertical, 3.5)
               .background(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                  .fill(Color.white.opacity(0.10))
+                Capsule(style: .continuous)
+                  .fill(Theme.surfaceHigh)
+              )
+              .overlay(
+                Capsule(style: .continuous)
+                  .stroke(Theme.surfaceBorder, lineWidth: 1)
               )
           }
           .buttonStyle(.plain)
+          .pointerCursor()
           .help("加载外挂字幕 (⌥⌘O)")
         }
       }
@@ -129,10 +145,10 @@ struct TracksTabView: View {
           .foregroundStyle(Theme.secondaryText)
         Spacer()
         HStack(spacing: 4) {
-          MonochromeChoicePill(title: "关", selected: !model.bilingualSubtitlesEnabled) {
+          EnergyChoicePill(title: "关", selected: !model.bilingualSubtitlesEnabled) {
             model.bilingualSubtitlesEnabled = false
           }
-          MonochromeChoicePill(title: "开", selected: model.bilingualSubtitlesEnabled) {
+          EnergyChoicePill(title: "开", selected: model.bilingualSubtitlesEnabled) {
             model.bilingualSubtitlesEnabled = true
           }
         }
@@ -162,7 +178,7 @@ struct TracksTabView: View {
         }
 
         if model.bilingualSubtitlesEnabled {
-          Divider().opacity(0.25)
+          sectionDivider
             .padding(.vertical, 4)
 
           HStack {
@@ -240,6 +256,7 @@ struct TracksTabView: View {
         .font(.caption)
         .foregroundStyle(Theme.secondaryText)
         .buttonStyle(.plain)
+        .pointerCursor()
       }
 
       styleSliderRow(
@@ -305,11 +322,12 @@ struct TracksTabView: View {
                 .frame(width: 18, height: 18)
                 .overlay(
                   Circle()
-                    .stroke(isSelected ? Theme.accent : Theme.surfaceBorder, lineWidth: isSelected ? 2 : 1)
+                    .stroke(isSelected ? Theme.accent : Theme.surfaceBorderStrong, lineWidth: isSelected ? 2 : 1)
                     .padding(isSelected ? -3 : 0)
                 )
             }
             .buttonStyle(.plain)
+            .pointerCursor()
             .help(preset.name)
           }
         }
@@ -321,10 +339,10 @@ struct TracksTabView: View {
           .foregroundStyle(Theme.secondaryText)
         Spacer()
         HStack(spacing: 4) {
-          MonochromeChoicePill(title: "无", selected: !model.subtitleStyle.hasBackgroundBox) {
+          EnergyChoicePill(title: "无", selected: !model.subtitleStyle.hasBackgroundBox) {
             model.updateSubtitleStyle { $0.hasBackgroundBox = false }
           }
-          MonochromeChoicePill(title: "半透明黑底", selected: model.subtitleStyle.hasBackgroundBox) {
+          EnergyChoicePill(title: "半透明黑底", selected: model.subtitleStyle.hasBackgroundBox) {
             model.updateSubtitleStyle { $0.hasBackgroundBox = true }
           }
         }
@@ -336,10 +354,10 @@ struct TracksTabView: View {
           .foregroundStyle(Theme.secondaryText)
         Spacer()
         HStack(spacing: 4) {
-          MonochromeChoicePill(title: "关", selected: !model.subtitleStyle.overrideASS) {
+          EnergyChoicePill(title: "关", selected: !model.subtitleStyle.overrideASS) {
             model.updateSubtitleStyle { $0.overrideASS = false }
           }
-          MonochromeChoicePill(title: "开", selected: model.subtitleStyle.overrideASS) {
+          EnergyChoicePill(title: "开", selected: model.subtitleStyle.overrideASS) {
             model.updateSubtitleStyle { $0.overrideASS = true }
           }
         }
@@ -362,7 +380,8 @@ struct TracksTabView: View {
     isSelected: Bool,
     action: @escaping () -> Void
   ) -> some View {
-    Button(action: action) {
+    let rowShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+    return Button(action: action) {
       HStack(spacing: 8) {
         Image(systemName: isSelected ? "checkmark" : "circle")
           .font(.system(size: isSelected ? 11 : 6, weight: .semibold))
@@ -372,7 +391,7 @@ struct TracksTabView: View {
         Text(title)
           .font(.caption)
           .fontWeight(isSelected ? .semibold : .regular)
-          .foregroundStyle(isSelected ? Theme.accent : Theme.primaryText.opacity(0.85))
+          .foregroundStyle(isSelected ? Theme.accent : Theme.primaryText.opacity(0.88))
           .lineLimit(2)
           .multilineTextAlignment(.leading)
           .frame(maxWidth: .infinity, alignment: .leading)
@@ -381,27 +400,28 @@ struct TracksTabView: View {
           Text(badge)
             .font(.system(size: 10, weight: .medium))
             .foregroundStyle(Theme.secondaryText)
-            .padding(.horizontal, 5)
+            .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(
-              RoundedRectangle(cornerRadius: 4, style: .continuous)
-                .fill(Color.white.opacity(0.10))
+              Capsule(style: .continuous)
+                .fill(Theme.surfaceHigh)
             )
         }
       }
-      .padding(.horizontal, 8)
-      .padding(.vertical, 6)
+      .padding(.horizontal, 10)
+      .padding(.vertical, 6.5)
       .background(
-        RoundedRectangle(cornerRadius: 6, style: .continuous)
+        rowShape
           .fill(isSelected ? Theme.currentRowBg : Color.clear)
           .overlay(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
+            rowShape
               .stroke(isSelected ? Theme.currentRowBorder : Color.clear, lineWidth: 1)
           )
       )
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
+    .pointerCursor()
   }
 
   private func delayButton(
@@ -411,18 +431,19 @@ struct TracksTabView: View {
   ) -> some View {
     Button(action: action) {
       Text(label)
-        .font(.caption2.monospacedDigit())
+        .font(.caption2.monospacedDigit().weight(.medium))
         .foregroundStyle(disabled ? Theme.mutedIcon : Theme.primaryText)
         .padding(.horizontal, 7)
-        .padding(.vertical, 4)
+        .padding(.vertical, 4.5)
         .frame(maxWidth: .infinity)
         .background(
-          RoundedRectangle(cornerRadius: 5, style: .continuous)
-            .fill(Color.white.opacity(disabled ? 0.04 : 0.10))
+          Capsule(style: .continuous)
+            .fill(disabled ? Theme.pillBg.opacity(0.5) : Theme.surfaceHigh)
         )
     }
-    .buttonStyle(.plain)
+    .buttonStyle(SnappyButtonStyle())
     .disabled(disabled)
+    .pointerCursor(!disabled)
   }
 
   private func styleSliderRow(
@@ -442,7 +463,7 @@ struct TracksTabView: View {
           .font(.caption.monospacedDigit())
           .foregroundStyle(Theme.primaryText)
       }
-      ScrubSlider(value: value, range: range, onChanged: onChange)
+      ScrubSlider(value: value, range: range, isEnergy: false, onChanged: onChange)
     }
   }
 }

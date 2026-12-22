@@ -15,17 +15,17 @@ struct PluginsTabView: View {
               Image(systemName: "puzzlepiece.extension")
                 .font(.system(size: 28, weight: .light))
                 .foregroundStyle(Theme.mutedIcon)
-              Text("未安装任何插件")
+              Text("未安装插件")
                 .font(.callout.weight(.medium))
                 .foregroundStyle(Theme.primaryText)
-              Text("VedioSoul 默认仅提供纯净本地播放；如有需要，可导入本地插件 .zip 压缩包或插件目录扩展能力。")
+              Text("支持导入 .zip 压缩包或插件目录")
                 .font(.caption2)
                 .foregroundStyle(Theme.secondaryText)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 12)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 42)
+            .padding(.vertical, 48)
           } else {
             ForEach(model.pluginManager.plugins) { plugin in
               PluginRowCard(
@@ -54,20 +54,22 @@ struct PluginsTabView: View {
         .padding(12)
       }
 
-      Divider()
+      Rectangle()
+        .fill(Theme.surfaceBorder)
+        .frame(height: 1)
 
       HStack(spacing: 8) {
-        MonochromeActionButton(title: "导入插件…") {
+        EnergyActionButton(title: "导入插件…") {
           importPluginPanel()
         }
         Spacer()
-        MonochromeActionButton(title: "刷新") {
+        EnergyActionButton(title: "刷新") {
           model.pluginManager.reload()
           feedbackMessage = "已重新扫描（共 \(model.pluginManager.plugins.count) 个插件）"
         }
       }
       .padding(.horizontal, 12)
-      .padding(.vertical, 8)
+      .padding(.vertical, 10)
     }
   }
 
@@ -95,11 +97,13 @@ private struct PluginRowCard: View {
   let onRemove: () -> Void
 
   var body: some View {
+    let cardShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+
     VStack(alignment: .leading, spacing: 8) {
       HStack(alignment: .center, spacing: 8) {
-        RoundedRectangle(cornerRadius: 4, style: .continuous)
+        Capsule(style: .continuous)
           .fill(Color(hex: plugin.manifest.effectiveBrand.primaryHex))
-          .frame(width: 8, height: 22)
+          .frame(width: 4, height: 22)
 
         VStack(alignment: .leading, spacing: 2) {
           HStack(spacing: 6) {
@@ -125,15 +129,20 @@ private struct PluginRowCard: View {
         } label: {
           Text(plugin.isEnabled ? "已启用" : "已停用")
             .font(.caption2.weight(.medium))
-            .foregroundStyle(plugin.isEnabled ? Theme.inkOnSilk : Theme.secondaryText)
+            .foregroundStyle(plugin.isEnabled ? Theme.accent : Theme.secondaryText)
             .padding(.horizontal, 9)
             .padding(.vertical, 4)
             .background(
               Capsule(style: .continuous)
-                .fill(plugin.isEnabled ? Theme.silk : Theme.pillBg)
+                .fill(plugin.isEnabled ? Theme.energyContainer : Theme.pillBg)
+            )
+            .overlay(
+              Capsule(style: .continuous)
+                .stroke(plugin.isEnabled ? Theme.energyContainerBorder : Theme.surfaceBorder, lineWidth: 1)
             )
         }
         .buttonStyle(.plain)
+        .pointerCursor()
       }
 
       HStack(spacing: 6) {
@@ -141,9 +150,9 @@ private struct PluginRowCard: View {
           Text(cap == .channel ? "频道" : "链接解析")
             .font(.caption2)
             .foregroundStyle(Theme.secondaryText)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .background(Capsule().fill(Theme.pillBg))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2.5)
+            .background(Capsule().fill(Theme.surfaceHigh))
         }
 
         Spacer()
@@ -152,22 +161,23 @@ private struct PluginRowCard: View {
           Button("打开", action: onOpenChannel)
             .buttonStyle(.plain)
             .font(.caption2.weight(.medium))
-            .foregroundStyle(Theme.primaryText)
+            .foregroundStyle(Theme.accent)
+            .pointerCursor()
         }
 
         Button("移除", role: .destructive, action: onRemove)
           .buttonStyle(.plain)
           .font(.caption2)
           .foregroundStyle(Theme.mutedIcon)
+          .pointerCursor()
       }
     }
-    .padding(10)
+    .padding(12)
     .background(
-      RoundedRectangle(cornerRadius: 8, style: .continuous)
-        .fill(Theme.pillBg)
+      cardShape
+        .fill(Theme.surface)
         .overlay(
-          RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .stroke(Theme.surfaceBorder, lineWidth: 1)
+          cardShape.stroke(Theme.surfaceBorder, lineWidth: 1)
         )
     )
   }

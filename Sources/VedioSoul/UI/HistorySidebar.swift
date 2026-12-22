@@ -16,13 +16,14 @@ struct HistoryTabView: View {
     VStack(spacing: 0) {
       searchBar
         .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.vertical, 10)
       listBody
     }
   }
 
   private var searchBar: some View {
-    HStack(spacing: 6) {
+    let pillShape = Capsule(style: .continuous)
+    return HStack(spacing: 7) {
       Image(systemName: "magnifyingglass")
         .font(.system(size: 12))
         .foregroundStyle(Theme.secondaryText)
@@ -39,16 +40,16 @@ struct HistoryTabView: View {
             .foregroundStyle(Theme.secondaryText)
         }
         .buttonStyle(.plain)
+        .pointerCursor()
       }
     }
-    .padding(.horizontal, 8)
-    .padding(.vertical, 6)
+    .padding(.horizontal, 11)
+    .padding(.vertical, 7)
     .background(
-      RoundedRectangle(cornerRadius: 8, style: .continuous)
-        .fill(Color.white.opacity(0.08))
+      pillShape
+        .fill(Theme.surfaceHigh)
         .overlay(
-          RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .stroke(Theme.surfaceBorder, lineWidth: 1)
+          pillShape.stroke(Theme.surfaceBorder, lineWidth: 1)
         )
     )
   }
@@ -59,7 +60,7 @@ struct HistoryTabView: View {
       VStack(spacing: 8) {
         Image(systemName: "clock.arrow.circlepath")
           .font(.system(size: 28, weight: .light))
-          .foregroundStyle(Theme.secondaryText)
+          .foregroundStyle(Theme.mutedIcon)
         Text(model.history.isEmpty ? "暂无播放历史" : "无匹配记录")
           .font(.callout)
           .foregroundStyle(Theme.secondaryText)
@@ -115,6 +116,8 @@ private struct HistoryRowView: View {
   }
 
   var body: some View {
+    let rowShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+
     VStack(alignment: .leading, spacing: 5) {
       HStack(alignment: .top, spacing: 6) {
         Text(item.displayName)
@@ -131,6 +134,7 @@ private struct HistoryRowView: View {
               .foregroundStyle(Theme.secondaryText)
           }
           .buttonStyle(.plain)
+          .pointerCursor()
           .help("删除记录")
         }
       }
@@ -152,7 +156,7 @@ private struct HistoryRowView: View {
             .fill(Theme.sliderTrack)
             .frame(height: 2.5)
           Capsule()
-            .fill(Theme.sliderFill)
+            .fill(Theme.energyBeamGradient)
             .frame(width: width * item.progress, height: 2.5)
         }
       }
@@ -161,8 +165,7 @@ private struct HistoryRowView: View {
     .padding(.horizontal, 10)
     .padding(.vertical, 8)
     .background(
-      RoundedRectangle(cornerRadius: 8, style: .continuous)
-        .fill(isHovered ? Color.white.opacity(0.08) : Color.clear)
+      rowShape.fill(isHovered ? Theme.pillBg : Color.clear)
     )
     .contentShape(Rectangle())
     .onTapGesture {

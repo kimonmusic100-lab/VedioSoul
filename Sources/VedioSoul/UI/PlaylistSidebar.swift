@@ -38,7 +38,10 @@ struct PlaylistSidebar: View {
   var body: some View {
     VStack(spacing: 0) {
       header
-      Divider()
+      Rectangle()
+        .fill(Theme.surfaceBorder)
+        .frame(height: 1)
+
       switch activeTab {
       case .history:
         HistoryTabView()
@@ -46,11 +49,13 @@ struct PlaylistSidebar: View {
         chaptersBody
       case .playlist:
         listBody
-        Divider()
+        Rectangle()
+          .fill(Theme.surfaceBorder)
+          .frame(height: 1)
         footer
       }
     }
-    .frame(width: 340)
+    .frame(width: 344)
     .frame(maxHeight: .infinity)
     .contentShape(Rectangle())
     .dropDestination(for: URL.self) { urls, _ in
@@ -64,15 +69,21 @@ struct PlaylistSidebar: View {
   }
 
   private var header: some View {
-    VStack(spacing: 8) {
+    VStack(spacing: 10) {
       HStack(spacing: 8) {
         Text(headerTitle)
-          .font(.headline)
+          .font(.system(size: 16, weight: .semibold))
           .foregroundStyle(Theme.primaryText)
+
         Text(countText)
-          .font(.caption.monospacedDigit())
+          .font(.caption2.monospacedDigit().weight(.semibold))
           .foregroundStyle(Theme.secondaryText)
+          .padding(.horizontal, 8)
+          .padding(.vertical, 2.5)
+          .background(Capsule(style: .continuous).fill(Theme.surfaceHigh))
+
         Spacer()
+
         Menu {
           if activeTab == .history {
             Toggle(
@@ -105,7 +116,7 @@ struct PlaylistSidebar: View {
         } label: {
           Image(systemName: "ellipsis.circle")
             .font(.system(size: 14))
-            .foregroundStyle(Theme.primaryText)
+            .foregroundStyle(Theme.secondaryText)
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
@@ -113,22 +124,24 @@ struct PlaylistSidebar: View {
       }
       .frame(height: 22)
 
-      HStack(spacing: 6) {
-        MonochromeTabPill(title: "列表 (\(model.playlist.count))", active: activeTab == .playlist) {
+      HStack(spacing: 2) {
+        EnergySegmentPill(title: "列表 (\(model.playlist.count))", active: activeTab == .playlist) {
           model.playlistTab = .playlist
         }
-        MonochromeTabPill(title: "历史 (\(model.history.count))", active: activeTab == .history) {
+        EnergySegmentPill(title: "历史 (\(model.history.count))", active: activeTab == .history) {
           model.playlistTab = .history
         }
         if !model.chapters.isEmpty {
-          MonochromeTabPill(title: "章节 (\(model.chapters.count))", active: activeTab == .chapters) {
+          EnergySegmentPill(title: "章节 (\(model.chapters.count))", active: activeTab == .chapters) {
             model.playlistTab = .chapters
           }
         }
       }
+      .padding(3)
+      .background(Capsule(style: .continuous).fill(Theme.surfaceHigh.opacity(0.65)))
     }
-    .padding(.horizontal, 12)
-    .padding(.vertical, 10)
+    .padding(.horizontal, 14)
+    .padding(.vertical, 12)
   }
 
   private var chaptersBody: some View {
@@ -137,6 +150,7 @@ struct PlaylistSidebar: View {
         LazyVStack(spacing: 4) {
           ForEach(model.chapters) { chapter in
             let isCurrent = chapter.index == model.currentChapterIndex
+            let rowShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
             Button {
               model.selectChapter(at: chapter.index)
             } label: {
@@ -157,7 +171,7 @@ struct PlaylistSidebar: View {
                 Text(chapter.title)
                   .font(.callout)
                   .fontWeight(isCurrent ? .semibold : .regular)
-                  .foregroundStyle(isCurrent ? Theme.accent : Theme.primaryText.opacity(0.85))
+                  .foregroundStyle(isCurrent ? Theme.accent : Theme.primaryText.opacity(0.88))
                   .lineLimit(2)
                   .multilineTextAlignment(.leading)
                   .frame(maxWidth: .infinity, alignment: .leading)
@@ -169,16 +183,16 @@ struct PlaylistSidebar: View {
               .padding(.horizontal, 10)
               .padding(.vertical, 7)
               .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                rowShape
                   .fill(isCurrent ? Theme.currentRowBg : Color.clear)
                   .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                      .stroke(isCurrent ? Theme.currentRowBorder : Color.clear, lineWidth: 1)
+                    rowShape.stroke(isCurrent ? Theme.currentRowBorder : Color.clear, lineWidth: 1)
                   )
               )
               .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerCursor()
             .id(chapter.id)
           }
         }
@@ -206,10 +220,10 @@ struct PlaylistSidebar: View {
       VStack(spacing: 8) {
         Image(systemName: "list.bullet")
           .font(.system(size: 28, weight: .light))
-          .foregroundStyle(.secondary)
+          .foregroundStyle(Theme.mutedIcon)
         Text("暂无播放项")
           .font(.callout)
-          .foregroundStyle(.secondary)
+          .foregroundStyle(Theme.secondaryText)
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
     } else {
@@ -224,10 +238,10 @@ struct PlaylistSidebar: View {
             .id(item.id)
             .listRowInsets(EdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8))
             .listRowBackground(
-              RoundedRectangle(cornerRadius: 6, style: .continuous)
+              RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(item.isCurrent ? Theme.currentRowBg : Color.clear)
                 .overlay(
-                  RoundedRectangle(cornerRadius: 6, style: .continuous)
+                  RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .stroke(item.isCurrent ? Theme.currentRowBorder : Color.clear, lineWidth: 1)
                 )
                 .padding(.horizontal, 4)
@@ -250,62 +264,69 @@ struct PlaylistSidebar: View {
   }
 
   private var footer: some View {
-    HStack(spacing: 14) {
-      Button {
+    HStack(spacing: 8) {
+      footerIconButton(icon: "plus", helpText: "添加到播放列表 (⇧⌘O)") {
         model.presentOpenPanel(append: true)
-      } label: {
-        Image(systemName: "plus")
-          .font(.system(size: 14))
-          .foregroundStyle(Theme.primaryText)
-          .frame(width: 22, height: 22)
       }
-      .buttonStyle(.plain)
-      .help("添加到播放列表 (⇧⌘O)")
 
-      Button {
+      footerIconButton(
+        icon: "shuffle",
+        disabled: model.playlist.count <= 1,
+        helpText: "随机打乱"
+      ) {
         model.shufflePlaylist()
-      } label: {
-        Image(systemName: "shuffle")
-          .font(.system(size: 13))
-          .foregroundStyle(Theme.primaryText)
-          .frame(width: 22, height: 22)
       }
-      .buttonStyle(.plain)
-      .disabled(model.playlist.count <= 1)
-      .help("随机打乱")
 
-      Button {
+      let isLoopActive = model.loopMode != .none
+      footerIconButton(
+        icon: model.loopMode.symbolName,
+        active: isLoopActive,
+        helpText: model.loopMode.label
+      ) {
         model.cycleLoopMode()
-      } label: {
-        let isActive = model.loopMode != .none
-        Image(systemName: model.loopMode.symbolName)
-          .font(.system(size: 13, weight: isActive ? .semibold : .regular))
-          .foregroundStyle(isActive ? Theme.accent : Theme.mutedIcon)
-          .frame(width: 24, height: 24)
-          .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-              .fill(isActive ? Theme.activeBadgeBg : Color.clear)
-          )
       }
-      .buttonStyle(.plain)
-      .help(model.loopMode.label)
 
       Spacer()
 
-      Button {
+      footerIconButton(
+        icon: "trash",
+        disabled: model.playlist.count <= 1,
+        helpText: "清空其余项目"
+      ) {
         model.clearPlaylist()
-      } label: {
-        Image(systemName: "trash")
-          .font(.system(size: 13))
-          .foregroundStyle(Theme.primaryText)
-          .frame(width: 22, height: 22)
       }
-      .buttonStyle(.plain)
-      .disabled(model.playlist.count <= 1)
-      .help("清空其余项目")
     }
     .padding(.horizontal, 12)
-    .padding(.vertical, 8)
+    .padding(.vertical, 9)
+  }
+
+  private func footerIconButton(
+    icon: String,
+    active: Bool = false,
+    disabled: Bool = false,
+    helpText: String,
+    action: @escaping () -> Void
+  ) -> some View {
+    Button(action: action) {
+      Image(systemName: icon)
+        .font(.system(size: 13, weight: active ? .semibold : .regular))
+        .foregroundStyle(active ? Theme.accent : (disabled ? Theme.mutedIcon : Theme.primaryText))
+        .frame(width: 28, height: 28)
+        .background(
+          Circle()
+            .fill(active ? Theme.energyContainer : Theme.pillBg)
+        )
+        .overlay(
+          Circle()
+            .stroke(active ? Theme.energyContainerBorder : Color.clear, lineWidth: 1)
+        )
+        .contentShape(Circle())
+    }
+    .buttonStyle(SnappyButtonStyle())
+    .disabled(disabled)
+    .opacity(disabled ? 0.42 : 1.0)
+    .pointerCursor(!disabled)
+    .help(helpText)
   }
 
   private func scrollToCurrent(_ proxy: ScrollViewProxy) {
@@ -341,7 +362,7 @@ private struct PlaylistRowView: View {
       Text(item.displayName)
         .font(.callout)
         .fontWeight(item.isCurrent ? .semibold : .regular)
-        .foregroundStyle(item.isCurrent ? Theme.accent : Theme.primaryText.opacity(0.85))
+        .foregroundStyle(item.isCurrent ? Theme.accent : Theme.primaryText.opacity(0.88))
         .lineLimit(2)
         .frame(maxWidth: .infinity, alignment: .leading)
         .help(item.displayName)
@@ -355,6 +376,7 @@ private struct PlaylistRowView: View {
             .foregroundStyle(Theme.secondaryText)
         }
         .buttonStyle(.plain)
+        .pointerCursor()
         .help("从列表移除")
       }
     }
