@@ -1,5 +1,6 @@
 import Cocoa
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
   private var keyMonitor: Any?
   private var magnifyMonitor: Any?
@@ -94,6 +95,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return event
       }
 
+      if let setupPlugin = model.pendingPluginInstallSetup {
+        if event.keyCode == 53 {
+          if let setup = setupPlugin.manifest.installSetup {
+            let defaultID = setup.defaultValue ?? setup.options.first?.id ?? ""
+            if !defaultID.isEmpty {
+              model.runPluginActionID(setup.actionID, plugin: setupPlugin, params: [setup.paramKey ?? "value": defaultID], icon: "waveform")
+            }
+          }
+          model.pendingPluginInstallSetup = nil
+          return nil
+        }
+        return event
+      }
+
+      if model.pluginManager.pendingActionInput != nil {
+        if event.keyCode == 53 {
+          model.pluginManager.pendingActionInput = nil
+          return nil
+        }
+        return event
+      }
+
+      if model.pluginManager.pendingActionConfirmation != nil {
+        if event.keyCode == 53 {
+          model.pluginManager.pendingActionConfirmation = nil
+          return nil
+        }
+        return nil
+      }
+
+      if model.isWebStageVisible {
+        return event
+      }
+
       if let responder = NSApp.keyWindow?.firstResponder, responder is NSTextView {
         return event
       }
@@ -111,6 +146,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       if mods.isEmpty && event.keyCode == 53 {
         if model.pluginManager.pendingActionConfirmation != nil {
           model.pluginManager.pendingActionConfirmation = nil
+          return nil
+        }
+        if model.pluginManager.pendingActionInput != nil {
+          model.pluginManager.pendingActionInput = nil
           return nil
         }
         if let window = NSApp.keyWindow, window.styleMask.contains(.fullScreen) {
@@ -189,6 +228,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       }
 
       guard model.hasMedia,
+            !model.isWebStageVisible,
             !model.isHoveringSidePanel,
             !model.isPluginURLModalPresented,
             event.modifierFlags.contains(.command) else {

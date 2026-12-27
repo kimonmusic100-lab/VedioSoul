@@ -57,7 +57,12 @@ struct EdgeNavigationOverlay: View {
   @State private var isRightHovered = false
 
   var body: some View {
-    let canShowChrome = model.controlsVisible && model.activePanel == .none
+    let canShowChrome = model.controlsVisible
+      && model.activePanel == .none
+      && model.pluginManager.activeChannelPanel == .none
+      && !model.pluginManager.isStageHistoryExpanded
+      && model.pluginManager.pendingActionConfirmation == nil
+      && model.pluginManager.pendingActionInput == nil
     let showLeft = model.canPlayPrevious && canShowChrome && (model.hoveredVideoEdge == .left || isLeftHovered)
     let showRight = model.canPlayNext && canShowChrome && (model.hoveredVideoEdge == .right || isRightHovered)
 

@@ -24,8 +24,17 @@ struct HomeView: View {
     return channelPlugins.first { $0.id == id }
   }
 
+  private var isCoverFlowSelected: Bool {
+    selectedPlugin?.manifest.effectiveHomePreviewStyle == .coverFlow
+  }
+
+  private var coverFlowItems: [PluginVideoItem] {
+    guard isCoverFlowSelected, let plugin = selectedPlugin else { return [] }
+    return model.pluginManager.homePreviewItems(for: plugin)
+  }
+
   private var featuredVideo: PluginVideoItem? {
-    guard let plugin = selectedPlugin else { return nil }
+    guard let plugin = selectedPlugin, !isCoverFlowSelected else { return nil }
     return model.pluginManager.feedState(for: plugin.id).videos.first
   }
 
@@ -43,16 +52,21 @@ struct HomeView: View {
         topBar
         Spacer(minLength: 16)
 
-        if featuredVideo == nil && !isPluginsExpanded {
+        if isCoverFlowSelected && !coverFlowItems.isEmpty && !isPluginsExpanded,
+           let plugin = selectedPlugin {
+          HomeCoverFlowView(items: coverFlowItems) { item in
+            model.pluginManager.openChannel(plugin.id, resetBrowse: false)
+            model.openOrPlayPluginItem(item, from: plugin)
+          }
+          .id(plugin.id)
+          .transition(.opacity.combined(with: .scale(scale: 0.97)))
+          Spacer(minLength: 16)
+        } else if featuredVideo == nil && !isPluginsExpanded {
           centerActionStage
           Spacer(minLength: 16)
         }
 
-        if !channelPlugins.isEmpty {
-          bottomDockArea(showExpandToggle: !allPlugins.isEmpty)
-        } else if !allPlugins.isEmpty {
-          pluginsExpandButton
-        }
+        bottomDockArea(showExpandToggle: !allPlugins.isEmpty)
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -270,10 +284,10 @@ struct HomeView: View {
 
     return VStack(spacing: 0) {
       ScrollView(.horizontal, showsIndicators: false) {
-        HStack(spacing: 16) {
+        HStack(alignment: .top, spacing: 16) {
           ForEach(channelPlugins) { plugin in
             let isSelected = selectedPlugin?.id == plugin.id
-            DockPluginTile(brand: plugin.manifest.effectiveBrand, isSelected: isSelected) {
+            DockPluginTile(plugin: plugin, isSelected: isSelected) {
               if isSelected {
                 model.pluginManager.openChannel(plugin.id)
               } else {
@@ -297,6 +311,10 @@ struct HomeView: View {
                 model.pluginManager.removePlugin(id: plugin.id)
               }
             }
+          }
+
+          DockAddPluginTile {
+            model.presentImportPluginPanel()
           }
         }
         .padding(.horizontal, 18)
@@ -439,25 +457,24 @@ struct HomeView: View {
 }
 
 private struct PluginBrandTileCanvas: View {
-  let brand: PluginBrand
+  let plugin: InstalledPlugin
   let isLight: Bool
   let elevated: Bool
   var isEnabled: Bool = true
-  var wordmarkSize: CGFloat = 35
-  var circleSize: CGFloat = 112
-  var circleOffset: CGSize = CGSize(width: 32, height: 16)
-  var horizontalPadding: CGFloat = 14
-  var blurRadius: CGFloat = 16
+  var logoSize: CGFloat = 50
+  var circleSize: CGFloat = 92
+  var circleOffset: CGSize = CGSize(width: 24, height: 14)
+  var blurRadius: CGFloat = 18
 
   var body: some View {
+    let brand = plugin.manifest.effectiveBrand
     let brandColor = Color(hex: brand.primaryHex)
     let secondaryColor = Color(hex: brand.secondaryHex)
-    let primaryPlaneAlpha = isEnabled ? (isLight ? (elevated ? 0.34 : 0.22) : (elevated ? 0.34 : 0.20)) : 0.08
-    let secondaryPlaneAlpha = isEnabled ? (isLight ? (elevated ? 0.24 : 0.14) : (elevated ? 0.38 : 0.22)) : 0.08
-    let shadowAlpha = (isEnabled ? (elevated ? (isLight ? 0.28 : 0.48) : (isLight ? 0.10 : 0.22)) : 0.0) * 0.5
+    let primaryPlaneAlpha = isEnabled ? (isLight ? (elevated ? 0.30 : 0.18) : (elevated ? 0.32 : 0.18)) : 0.08
+    let secondaryPlaneAlpha = isEnabled ? (isLight ? (elevated ? 0.22 : 0.12) : (elevated ? 0.34 : 0.20)) : 0.08
 
     ZStack {
-      (isLight ? Color(hex: 0xFFFFFF).opacity(0.38) : Color(hex: 0x161820).opacity(0.66))
+      (isLight ? Color(hex: 0xFFFFFF).opacity(0.46) : Color(hex: 0x161820).opacity(0.68))
         .opacity(isEnabled ? 1.0 : 0.60)
 
       Circle()
@@ -468,25 +485,24 @@ private struct PluginBrandTileCanvas: View {
 
       Circle()
         .fill(secondaryColor.opacity(secondaryPlaneAlpha))
-        .frame(width: circleSize - 4, height: circleSize - 4)
+        .frame(width: circleSize - 6, height: circleSize - 6)
         .offset(x: circleOffset.width + 2, y: circleOffset.height + 4)
         .blur(radius: blurRadius)
 
-      Text(brand.wordmark)
-        .font(.system(size: wordmarkSize, weight: .black, design: .rounded))
-        .tracking(-0.8)
-        .lineLimit(1)
-        .minimumScaleFactor(0.42)
-        .padding(.horizontal, horizontalPadding)
-        .foregroundStyle(brandColor.opacity(isEnabled ? 1.0 : 0.42))
-        .shadow(color: brandColor.opacity(shadowAlpha), radius: elevated ? 6 : 3, y: 0.5)
+      PluginLogoView(plugin: plugin, size: logoSize)
+        .opacity(isEnabled ? 1.0 : 0.42)
+        .shadow(
+          color: isEnabled ? brandColor.opacity(elevated ? 0.26 : 0.12) : .clear,
+          radius: elevated ? 8 : 4,
+          y: 1
+        )
     }
   }
 }
 
 private struct DockPluginTile: View {
   @Environment(\.colorScheme) private var colorScheme
-  let brand: PluginBrand
+  let plugin: InstalledPlugin
   let isSelected: Bool
   let action: () -> Void
 
@@ -494,31 +510,36 @@ private struct DockPluginTile: View {
 
   var body: some View {
     let isLight = colorScheme == .light
+    let brand = plugin.manifest.effectiveBrand
     let brandColor = Color(hex: brand.primaryHex)
     let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
     let elevated = isSelected || isHovered
 
-    VStack(spacing: 6) {
+    VStack(spacing: 7) {
       Button(action: action) {
         PluginBrandTileCanvas(
-          brand: brand,
+          plugin: plugin,
           isLight: isLight,
-          elevated: elevated
+          elevated: elevated,
+          logoSize: 48,
+          circleSize: 108,
+          circleOffset: CGSize(width: 32, height: 16),
+          blurRadius: 16
         )
-        .frame(width: 152, height: 88)
+        .frame(width: 148, height: 84)
         .clipShape(shape)
         .overlay(
           shape.stroke(
             isSelected
-              ? Theme.accent.opacity(0.85)
+              ? Theme.accent.opacity(0.88)
               : (isHovered ? Theme.surfaceBorderStrong : Theme.surfaceBorder),
-            lineWidth: isSelected ? 1.4 : 0.75
+            lineWidth: isSelected ? 1.5 : 0.75
           )
         )
         .shadow(
-          color: isSelected ? Theme.energyBlue.opacity(0.18) : (isHovered ? brandColor.opacity(0.12) : Theme.shadowColor),
-          radius: elevated ? 8 : 3,
-          y: elevated ? 2 : 1
+          color: isSelected ? Theme.energyBlue.opacity(0.20) : (isHovered ? brandColor.opacity(0.16) : Theme.shadowColor),
+          radius: elevated ? 9 : 3,
+          y: elevated ? 3 : 1
         )
         .offset(y: isSelected ? -2 : (isHovered ? -1 : 0))
         .scaleEffect(isSelected ? 1.02 : (isHovered ? 1.01 : 1.0))
@@ -530,11 +551,64 @@ private struct DockPluginTile: View {
       .pointerCursor()
       .onHover { isHovered = $0 }
 
+      Text(plugin.manifest.name)
+        .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+        .foregroundStyle(elevated ? Theme.primaryText : Theme.secondaryText)
+        .lineLimit(1)
+        .frame(maxWidth: 148)
+
       Capsule(style: .continuous)
         .fill(isSelected ? Theme.accent : Color.clear)
-        .frame(width: isSelected ? 18 : 6, height: 3)
+        .frame(width: isSelected ? 16 : 5, height: 3)
         .animation(.spring(response: 0.24, dampingFraction: 0.82), value: isSelected)
     }
+  }
+}
+
+private struct DockAddPluginTile: View {
+  @Environment(\.colorScheme) private var colorScheme
+  let action: () -> Void
+
+  @State private var isHovered = false
+
+  var body: some View {
+    let isLight = colorScheme == .light
+    let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+    let fillColor = isLight
+      ? Color.white.opacity(isHovered ? 0.58 : 0.38)
+      : Color(hex: 0x161820).opacity(isHovered ? 0.78 : 0.56)
+
+    Button(action: action) {
+      ZStack {
+        shape.fill(fillColor)
+
+        Image(systemName: "plus")
+          .font(.system(size: 24, weight: .light))
+          .foregroundStyle(isHovered ? Theme.primaryText : Theme.secondaryText)
+          .scaleEffect(isHovered ? 1.06 : 1.0)
+      }
+      .frame(width: 148, height: 84)
+      .clipShape(shape)
+      .overlay(
+        shape.stroke(
+          isHovered ? Theme.surfaceBorderStrong : Theme.surfaceBorder,
+          lineWidth: 0.75
+        )
+      )
+      .shadow(
+        color: Theme.shadowColor,
+        radius: isHovered ? 9 : 3,
+        y: isHovered ? 3 : 1
+      )
+      .offset(y: isHovered ? -1 : 0)
+      .scaleEffect(isHovered ? 1.01 : 1.0)
+      .animation(.spring(response: 0.24, dampingFraction: 0.80), value: isHovered)
+      .contentShape(shape)
+    }
+    .buttonStyle(.plain)
+    .pointerCursor()
+    .help("导入插件")
+    .onHover { isHovered = $0 }
   }
 }
 
@@ -586,14 +660,13 @@ private struct HomePluginGridTile: View {
       VStack(alignment: .leading, spacing: 8) {
         ZStack {
           PluginBrandTileCanvas(
-            brand: brand,
+            plugin: plugin,
             isLight: isLight,
             elevated: isHovered,
             isEnabled: plugin.isEnabled,
-            wordmarkSize: 34,
-            circleSize: 126,
-            circleOffset: CGSize(width: 36, height: 18),
-            horizontalPadding: 16,
+            logoSize: 56,
+            circleSize: 122,
+            circleOffset: CGSize(width: 34, height: 18),
             blurRadius: 18
           )
 

@@ -4,8 +4,11 @@ struct BilingualSubtitleOverlay: View {
   @Environment(PlayerModel.self) private var model
 
   var body: some View {
-    let primary = formatSubtitleText(model.primarySubText, unfoldLatinLineBreaks: false)
-    let secondary = formatSubtitleText(model.secondarySubText, unfoldLatinLineBreaks: true)
+    let sourceTexts: (primary: String, secondary: String) = model.usesVideoLiveSubtitleOverlay
+      ? model.liveVideoSubtitleTexts
+      : (model.primarySubText, model.secondarySubText)
+    let primary = formatSubtitleText(sourceTexts.primary, unfoldLatinLineBreaks: false)
+    let secondary = formatSubtitleText(sourceTexts.secondary, unfoldLatinLineBreaks: true)
 
     if !primary.isEmpty || !secondary.isEmpty {
       GeometryReader { geo in

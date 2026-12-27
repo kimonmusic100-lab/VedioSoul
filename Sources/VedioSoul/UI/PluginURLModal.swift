@@ -216,7 +216,7 @@ struct PluginURLModal: View {
         guard !Task.isCancelled else { return }
         isResolving = false
         model.isPluginURLModalPresented = false
-        model.openPluginResolved(resolved, fallbackURL: trimmed)
+        model.openPluginResolved(resolved, fallbackURL: trimmed, originPluginID: plugin.id)
       } catch is CancellationError {
         isResolving = false
       } catch {

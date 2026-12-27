@@ -56,10 +56,14 @@ struct VedioSoulApp: App {
 
       CommandMenu("播放") {
         Button("停止并返回") {
-          model.stopPlaybackAndReturn()
+          if model.hasMedia {
+            model.stopPlaybackAndReturn()
+          } else if model.activeWebSession != nil {
+            model.closeWebStage()
+          }
         }
         .keyboardShortcut("h", modifiers: [.command, .shift])
-        .disabled(!model.hasMedia)
+        .disabled(!model.hasMedia && model.activeWebSession == nil)
 
         Divider()
 
@@ -172,13 +176,12 @@ struct VedioSoulApp: App {
         }
         .disabled(!model.hasMedia)
 
-        Toggle(
-          "双语字幕显示",
-          isOn: Binding(
-            get: { model.bilingualSubtitlesEnabled },
-            set: { model.bilingualSubtitlesEnabled = $0 }
-          )
-        )
+        ForEach(SubtitleDisplayMode.allCases, id: \.self) { mode in
+          Button(mode.title) {
+            model.applySubtitleDisplayMode(mode, userInitiated: true)
+          }
+          .disabled(!model.hasMedia || !model.isSubtitleModeAvailable(mode))
+        }
 
         Button("切换音轨") {
           model.cycleAudioTrack()

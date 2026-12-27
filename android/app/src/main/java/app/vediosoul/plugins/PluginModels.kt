@@ -10,14 +10,14 @@ data class PluginBrand(
     val secondaryColor: Long,
 )
 
-enum class PluginCapability(val key: String) {
-    Channel("channel"),
-    UrlOpener("urlOpener"),
+enum class PluginCapability {
+    Channel,
+    UrlOpener,
 }
 
-enum class PluginFeedLayout(val key: String, val label: String) {
-    Grid("grid", "网格"),
-    List("list", "列表"),
+enum class PluginFeedLayout(val key: String) {
+    Grid("grid"),
+    List("list"),
 }
 
 data class PluginFilter(
@@ -110,7 +110,6 @@ data class PluginManifest(
 data class InstalledPlugin(
     val manifest: PluginManifest,
     val dir: java.io.File,
-    val executable: java.io.File,
     val isEnabled: Boolean,
 ) {
     val id: String get() = manifest.id
@@ -132,7 +131,6 @@ data class PluginVideoItem(
     val itemActions: List<PluginAction>? = null,
 ) {
     val resolvedPresenter: String get() = presenter?.trim()?.takeIf { it.isNotEmpty() } ?: "视频"
-    val resolvedHeroImageURL: String? get() = heroImageURL?.takeIf { it.isNotBlank() } ?: thumbnailURL
 }
 
 data class PluginFeedPage(

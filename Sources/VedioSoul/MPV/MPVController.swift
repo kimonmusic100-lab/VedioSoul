@@ -13,6 +13,7 @@ enum MPVPropertyValue {
   case none
 }
 
+@MainActor
 protocol MPVControllerDelegate: AnyObject {
   func mpvDidUpdateProperty(_ name: String, value: MPVPropertyValue)
   func mpvDidLoadFile()
@@ -275,6 +276,28 @@ final class MPVController {
     }
   }
 
+  func addExternalSubtitle(
+    path: String,
+    title: String,
+    lang: String,
+    expectedCurrentPath: String
+  ) {
+    eventQueue.async { [weak self] in
+      guard let self, let handle = self.handle, !self.isTerminated else { return }
+      guard self.isCurrentPath(handle, equalTo: expectedCurrentPath) else { return }
+
+      let loadedIdentifiers = self.existingExternalSubtitleKeys(handle)
+      let url = URL(fileURLWithPath: path)
+      let stdPath = url.standardizedFileURL.path
+      let lowerFilename = url.lastPathComponent.lowercased()
+      guard !loadedIdentifiers.contains(stdPath),
+            !loadedIdentifiers.contains(lowerFilename) else {
+        return
+      }
+      self.executeCommand(handle, ["sub-add", path, "auto", title, lang])
+    }
+  }
+
   func addExternalSubtitlesIfMissing(_ paths: [String], expectedCurrentPath: String) {
     eventQueue.async { [weak self] in
       guard let self, let handle = self.handle, !self.isTerminated else { return }
@@ -446,8 +469,14 @@ final class MPVController {
   private func isCurrentPath(_ target: OpaquePointer, equalTo expectedPath: String) -> Bool {
     guard let rawPath = mpv_get_property_string(target, "path") else { return false }
     defer { mpv_free(rawPath) }
-    let standardized = URL(fileURLWithPath: String(cString: rawPath)).standardizedFileURL.path
-    return standardized == expectedPath
+    let current = String(cString: rawPath)
+    let resolvedCurrent = LocalMediaProxyServer.shared.originalURL(for: current) ?? current
+    let resolvedExpected = LocalMediaProxyServer.shared.originalURL(for: expectedPath) ?? expectedPath
+    if expectedPath.contains("://") || current.contains("://") {
+      return current == expectedPath || resolvedCurrent == resolvedExpected
+    }
+    let standardized = URL(fileURLWithPath: resolvedCurrent).standardizedFileURL.path
+    return standardized == resolvedExpected
   }
 
   private func existingExternalSubtitleKeys(_ target: OpaquePointer) -> Set<String> {
@@ -495,12 +524,16 @@ final class MPVController {
       let propName = String(cString: namePtr)
       let propValue = extractPropertyValue(prop)
       DispatchQueue.main.async { [weak self] in
-        self?.delegate?.mpvDidUpdateProperty(propName, value: propValue)
+        MainActor.assumeIsolated {
+          self?.delegate?.mpvDidUpdateProperty(propName, value: propValue)
+        }
       }
 
     case MPV_EVENT_FILE_LOADED:
       DispatchQueue.main.async { [weak self] in
-        self?.delegate?.mpvDidLoadFile()
+        MainActor.assumeIsolated {
+          self?.delegate?.mpvDidLoadFile()
+        }
       }
 
     case MPV_EVENT_END_FILE:
@@ -511,7 +544,9 @@ final class MPVController {
         reason = MPV_END_FILE_REASON_STOP
       }
       DispatchQueue.main.async { [weak self] in
-        self?.delegate?.mpvDidEndFile(reason: reason)
+        MainActor.assumeIsolated {
+          self?.delegate?.mpvDidEndFile(reason: reason)
+        }
       }
 
     case MPV_EVENT_LOG_MESSAGE:
@@ -528,7 +563,9 @@ final class MPVController {
 
     case MPV_EVENT_SHUTDOWN:
       DispatchQueue.main.async { [weak self] in
-        self?.delegate?.mpvDidShutdown()
+        MainActor.assumeIsolated {
+          self?.delegate?.mpvDidShutdown()
+        }
       }
 
     default:

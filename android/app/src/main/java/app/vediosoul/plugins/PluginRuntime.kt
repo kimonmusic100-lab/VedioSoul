@@ -1,19 +1,21 @@
 package app.vediosoul.plugins
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
 import org.json.JSONObject
 import org.mozilla.javascript.Context as RhinoContext
-import org.mozilla.javascript.Function as RhinoFunction
 import org.mozilla.javascript.RhinoException
-import org.mozilla.javascript.Scriptable
 import org.mozilla.javascript.ScriptableObject
 import org.mozilla.javascript.Undefined
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -305,6 +307,7 @@ class JsBridge(
         conn.readTimeout = readTimeout
         conn.instanceFollowRedirects = true
         var hasContentType = false
+        var hasUserAgent = false
         try {
             val headers = JSONObject(headersJson)
             val keys = headers.keys()
@@ -312,9 +315,13 @@ class JsBridge(
                 val key = keys.next()
                 val value = headers.optString(key)
                 if (key.equals("Content-Type", ignoreCase = true)) hasContentType = true
+                if (key.equals("User-Agent", ignoreCase = true)) hasUserAgent = true
                 conn.setRequestProperty(key, value)
             }
         } catch (_: Exception) {
+        }
+        if (!hasUserAgent) {
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15) VedioSoul/0.3.0")
         }
         if (body != null && verb != "GET" && verb != "HEAD") {
             conn.doOutput = true
@@ -324,7 +331,159 @@ class JsBridge(
         return conn
     }
 
+    fun externalDir(): String =
+        context.getExternalFilesDir(null)?.absolutePath ?: dataDir.absolutePath
+
+    fun copyToClipboard(text: String): Boolean {
+        return try {
+            val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            manager.setPrimaryClip(ClipData.newPlainText("VedioSoul", text))
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun startBackgroundDownload(url: String, destPath: String, headersJson: String): String {
+        val result = JSONObject()
+        try {
+            val dest = resolve(destPath)
+            dest.parentFile?.mkdirs()
+            val key = dest.absolutePath
+            val existing = activeDownloads[key]
+            if (existing != null && existing.isAlive) {
+                result.put("ok", false).put("error", "下载已在进行中")
+                return result.toString()
+            }
+            val stateFile = File(dest.parentFile, dest.name + ".progress.json")
+            val task = DownloadTask()
+            writeDownloadState(stateFile, "downloading", 0L, 0L, null)
+            val thread = Thread({
+                runBackgroundDownload(url, dest, stateFile, headersJson, task)
+            }, "vs-download-${dest.name.take(18)}").apply { isDaemon = true }
+            task.thread = thread
+            activeDownloads[key] = task
+            thread.start()
+            result.put("ok", true).put("path", dest.absolutePath).put("statePath", stateFile.absolutePath)
+        } catch (e: Exception) {
+            result.put("ok", false).put("error", e.message ?: "下载启动失败")
+        }
+        return result.toString()
+    }
+
+    fun cancelBackgroundDownload(destPath: String): Boolean {
+        return try {
+            val key = resolve(destPath).absolutePath
+            val task = activeDownloads[key] ?: return false
+            task.cancelled = true
+            try { task.connection?.disconnect() } catch (_: Exception) {
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun isDownloadActive(destPath: String): Boolean {
+        return try {
+            val key = resolve(destPath).absolutePath
+            val task = activeDownloads[key]
+            task != null && task.isAlive
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun runBackgroundDownload(
+        url: String,
+        dest: File,
+        stateFile: File,
+        headersJson: String,
+        task: DownloadTask,
+    ) {
+        val part = File(dest.parentFile, dest.name + ".part")
+        var conn: HttpURLConnection? = null
+        try {
+            if (part.exists()) part.delete()
+            conn = openConnection(url, headersJson, 15_000, "GET", null, 30_000)
+            task.connection = conn
+            val status = conn.responseCode
+            if (status !in 200..299) {
+                writeDownloadState(stateFile, "error", 0L, 0L, "HTTP $status")
+                return
+            }
+            val total = try { conn.contentLengthLong } catch (_: Exception) { -1L }.coerceAtLeast(0L)
+            var written = 0L
+            var lastUpdate = 0L
+            conn.inputStream.use { input ->
+                part.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        if (task.cancelled || Thread.currentThread().isInterrupted) {
+                            throw InterruptedException("cancelled")
+                        }
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        output.write(buffer, 0, read)
+                        written += read
+                        val now = SystemClock.elapsedRealtime()
+                        if (now - lastUpdate >= 400L) {
+                            lastUpdate = now
+                            writeDownloadState(stateFile, "downloading", written, total, null)
+                        }
+                    }
+                }
+            }
+            if (task.cancelled) throw InterruptedException("cancelled")
+            if (dest.exists()) dest.delete()
+            if (!part.renameTo(dest)) {
+                part.copyTo(dest, overwrite = true)
+                part.delete()
+            }
+            writeDownloadState(stateFile, "done", written, total, null)
+        } catch (e: Exception) {
+            try { part.delete() } catch (_: Exception) {
+            }
+            if (task.cancelled) {
+                writeDownloadState(stateFile, "cancelled", 0L, 0L, null)
+            } else {
+                writeDownloadState(stateFile, "error", 0L, 0L, e.message ?: "下载失败")
+            }
+        } finally {
+            try { conn?.disconnect() } catch (_: Exception) {
+            }
+            activeDownloads.remove(dest.absolutePath, task)
+        }
+    }
+
+    private fun writeDownloadState(
+        stateFile: File,
+        status: String,
+        bytes: Long,
+        total: Long,
+        error: String?,
+    ) {
+        try {
+            stateFile.parentFile?.mkdirs()
+            val json = JSONObject().apply {
+                put("status", status)
+                put("bytes", bytes)
+                put("total", total)
+                if (error != null) put("error", error)
+            }
+            val tmp = File(stateFile.parentFile, stateFile.name + ".tmp")
+            tmp.writeText(json.toString(), Charsets.UTF_8)
+            if (stateFile.exists()) stateFile.delete()
+            if (!tmp.renameTo(stateFile)) {
+                tmp.copyTo(stateFile, overwrite = true)
+                tmp.delete()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
     fun envGet(name: String): String? = when (name) {
+        "VEDIOSOUL_EXTERNAL_DIR", "EXTERNAL_DIR" -> externalDir()
         "VEDIOSOUL_PLUGIN_DIR", "PLUGIN_DIR" -> pluginDir.absolutePath
         "VEDIOSOUL_DATA_DIR", "DATA_DIR" -> dataDir.absolutePath
         "VEDIOSOUL_CACHE_DIR", "CACHE_DIR" -> cacheDir.absolutePath
@@ -370,6 +529,15 @@ class JsBridge(
     }
 }
 
+class DownloadTask {
+    @Volatile var cancelled: Boolean = false
+    @Volatile var connection: HttpURLConnection? = null
+    @Volatile var thread: Thread? = null
+    val isAlive: Boolean get() = thread?.isAlive == true
+}
+
+private val activeDownloads = ConcurrentHashMap<String, DownloadTask>()
+
 private val PRELUDE_JS = """
 (function(global) {
   function stringifyArgs(args) {
@@ -395,6 +563,8 @@ private val PRELUDE_JS = """
   global.PLUGIN_DIR = __bridge.pluginDir();
   global.DATA_DIR = __bridge.dataDir();
   global.CACHE_DIR = __bridge.cacheDir();
+  global.EXTERNAL_DIR = __bridge.externalDir();
+  global.copyText = function(text) { return __bridge.copyToClipboard(String(text)); };
 
   var fsApi = {
     readText: function(p) { return __bridge.fsReadText(String(p)); },
@@ -410,6 +580,12 @@ private val PRELUDE_JS = """
       opts = opts || {};
       return JSON.parse(__bridge.fsDownload(String(url), String(dest), JSON.stringify(opts.headers || {}), Number(opts.timeoutMs) || 120000));
     },
+    downloadAsync: function(url, dest, opts) {
+      opts = opts || {};
+      return JSON.parse(__bridge.startBackgroundDownload(String(url), String(dest), JSON.stringify(opts.headers || {})));
+    },
+    cancelDownload: function(dest) { return __bridge.cancelBackgroundDownload(String(dest)); },
+    isDownloadActive: function(dest) { return __bridge.isDownloadActive(String(dest)); },
     join: function() {
       var parts = [];
       for (var i = 0; i < arguments.length; i++) {

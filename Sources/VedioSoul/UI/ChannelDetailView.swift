@@ -6,6 +6,8 @@ struct ChannelDetailView: View {
 
   @State private var isSearchExpanded = false
   @State private var renderedPanel: ChannelSidePanel = .history
+  @State private var expandedGroupIDs: Set<String> = []
+  @State private var isEditorialShowingAll = false
   @FocusState private var isSearchFocused: Bool
 
   var body: some View {
@@ -30,26 +32,9 @@ struct ChannelDetailView: View {
     let activeFilterTitle = plugin.manifest.effectiveFilters.first { $0.id == activeFilter }?.title ?? sectionTitle
     let clearAction = model.pluginManager.effectiveClearAction(for: plugin)
 
-    let stageControls: EmbeddedStageControls? = {
-      guard isStageMode,
-            model.hasMedia,
-            let originID = model.playbackOriginPluginID,
-            originID == pluginID,
-            let originVideo = model.playbackOriginVideo else {
-        return nil
-      }
-      let live = model.pluginManager.liveVideo(id: originVideo.id, pluginID: originID) ?? originVideo
-      let primary = model.pluginManager.effectiveItemActions(for: live, plugin: plugin)
-        .first { $0.destructive != true }
-      let isRunning = primary.map { model.pluginManager.runningActionKey == "\(originID)::\(live.id)::\($0.id)" } ?? false
-      return EmbeddedStageControls(
-        plugin: plugin,
-        video: live,
-        primaryAction: primary,
-        badge: live.badge,
-        isActionRunning: isRunning
-      )
-    }()
+    let stageControls: EmbeddedStageControls? = isStageMode
+      ? model.embeddedStageControls(for: plugin)
+      : nil
 
     let showStageControlBar = isStageMode
       && model.hasMedia
@@ -81,6 +66,8 @@ struct ChannelDetailView: View {
 
             if model.hasMedia && !isDrawerExpanded && !model.isInFullscreenTransition {
               CenterPauseOverlay()
+                .zIndex(4)
+              EdgeNavigationOverlay()
                 .zIndex(4)
             }
 
@@ -230,9 +217,28 @@ struct ChannelDetailView: View {
               runningActionKey: runningActionKey,
               topPadding: 20
             )
+          } else if layout == .editorial && feed.header == nil && !isSearching {
+            PluginEditorialHomeView(
+              plugin: plugin,
+              brand: brand,
+              feed: feed,
+              videos: filteredVideos,
+              runningActionKey: runningActionKey,
+              isShowingAll: $isEditorialShowingAll
+            )
           } else {
           ScrollView(.vertical, showsIndicators: true) {
             VStack(alignment: .leading, spacing: 26) {
+              if let header = feed.header {
+                PluginFeedHeaderBar(
+                  header: header,
+                  plugin: plugin,
+                  runningActionKey: runningActionKey
+                ) { action in
+                  model.runPluginAction(action, plugin: plugin)
+                }
+              }
+
               if feed.isLoading && feed.videos.isEmpty {
                 skeletonView(layout: layout)
               } else if feed.videos.isEmpty, let error = feed.errorMessage {
@@ -243,7 +249,7 @@ struct ChannelDetailView: View {
                 VStack(alignment: .leading, spacing: 14) {
                   sectionToolbar(
                     title: "筛选结果",
-                    countText: "共 0 个视频",
+                    countText: "共 0 项",
                     pluginID: pluginID,
                     layout: layout,
                     clearAction: nil
@@ -251,7 +257,8 @@ struct ChannelDetailView: View {
                   emptySearchView(pluginID: pluginID)
                 }
               } else {
-                if !isSearching, let hero = filteredVideos.first {
+                let suppressHero = (feed.header != nil) || feed.hideHero
+                if !isSearching && !suppressHero, let hero = filteredVideos.first {
                   let heroActions = model.pluginManager.effectiveItemActions(for: hero, plugin: plugin)
                   HeroVideoBanner(
                     video: hero,
@@ -262,7 +269,7 @@ struct ChannelDetailView: View {
                     runningActionKey: runningActionKey,
                     pluginID: pluginID,
                     onPlay: {
-                      model.playPluginVideo(hero, from: plugin)
+                      model.openOrPlayPluginItem(hero, from: plugin)
                     },
                     onAction: { action in
                       model.runPluginAction(action, plugin: plugin, video: hero)
@@ -270,17 +277,19 @@ struct ChannelDetailView: View {
                   )
                 }
 
-                let secondaryVideos = isSearching ? filteredVideos : Array(filteredVideos.dropFirst())
+                let secondaryVideos = (isSearching || suppressHero) ? filteredVideos : Array(filteredVideos.dropFirst())
                 if !secondaryVideos.isEmpty || isSearching {
                   let displayCount = isSearching ? secondaryVideos.count : (feed.totalCount ?? filteredVideos.count)
                   VStack(alignment: .leading, spacing: layout == .list ? 10 : 14) {
-                    sectionToolbar(
-                      title: isSearching ? "筛选结果" : sectionTitle,
-                      countText: "共 \(displayCount) 个视频",
-                      pluginID: pluginID,
-                      layout: layout,
-                      clearAction: clearAction
-                    )
+                    if feed.header == nil && (plugin.manifest.hideSectionToolbar != true || isSearching) {
+                      sectionToolbar(
+                        title: isSearching ? "筛选结果" : sectionTitle,
+                        countText: "共 \(displayCount) 项",
+                        pluginID: pluginID,
+                        layout: layout,
+                        clearAction: clearAction
+                      )
+                    }
 
                     videoCollectionView(
                       videos: secondaryVideos,
@@ -290,7 +299,7 @@ struct ChannelDetailView: View {
                       runningActionKey: runningActionKey
                     )
                   }
-                } else {
+                } else if plugin.manifest.hideSectionToolbar != true {
                   HStack {
                     Spacer()
                     sectionControls(pluginID: pluginID, layout: layout, clearAction: clearAction)
@@ -366,16 +375,31 @@ struct ChannelDetailView: View {
         .zIndex(20)
         .transition(.opacity.combined(with: .scale(scale: 0.96)))
       }
+      if let pendingInput = model.pluginManager.pendingActionInput,
+         pendingInput.plugin.id == pluginID {
+        PluginActionInputModalHost(pending: pendingInput)
+          .zIndex(20)
+          .transition(.opacity.combined(with: .scale(scale: 0.96)))
+      }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .animation(.spring(response: 0.24, dampingFraction: 0.88), value: model.pluginManager.pendingActionConfirmation?.id)
+    .animation(.spring(response: 0.24, dampingFraction: 0.88), value: model.pluginManager.pendingActionInput?.id)
     .onChange(of: model.pluginManager.activeChannelPanel) { _, newPanel in
       if newPanel != .none {
         renderedPanel = newPanel
+        model.hoveredVideoEdge = .none
       }
       model.updateControlsHoldState()
     }
-    .onChange(of: model.pluginManager.isStageHistoryExpanded) { _, _ in
+    .onChange(of: plugin.id) { _, _ in
+      expandedGroupIDs = []
+      isEditorialShowingAll = false
+    }
+    .onChange(of: model.pluginManager.isStageHistoryExpanded) { _, expanded in
+      if expanded {
+        model.hoveredVideoEdge = .none
+      }
       model.updateControlsHoldState()
     }
     .onAppear {
@@ -416,7 +440,7 @@ struct ChannelDetailView: View {
             runningActionKey: runningActionKey,
             pluginID: pluginID,
             onPlay: {
-              model.playPluginVideo(video, from: plugin)
+              model.openOrPlayPluginItem(video, from: plugin)
             },
             onAction: { action in
               model.runPluginAction(action, plugin: plugin, video: video)
@@ -430,9 +454,51 @@ struct ChannelDetailView: View {
           }
         }
       }
+    } else if layout == .groupedList {
+      let groups = Self.groupVideos(videos)
+      LazyVStack(spacing: 0) {
+        ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
+          let isExpanded = expandedGroupIDs.contains(group.id)
+          PluginGroupedAccordionSection(
+            group: group,
+            isExpanded: isExpanded,
+            brand: brand,
+            plugin: plugin,
+            pluginID: pluginID,
+            runningActionKey: runningActionKey,
+            onToggle: {
+              withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+                if expandedGroupIDs.contains(group.id) {
+                  expandedGroupIDs.remove(group.id)
+                } else {
+                  expandedGroupIDs.insert(group.id)
+                }
+              }
+            },
+            onPlay: { video in
+              model.openOrPlayPluginItem(video, from: plugin)
+            },
+            onAction: { action, video in
+              model.runPluginAction(action, plugin: plugin, video: video)
+            }
+          )
+          if index < groups.count - 1 {
+            Rectangle()
+              .fill(Theme.surfaceBorder.opacity(0.45))
+              .frame(height: 1)
+              .padding(.horizontal, 12)
+          }
+        }
+      }
     } else {
+      let isSquareCollectionGrid = !videos.isEmpty && videos.allSatisfy {
+        ($0.openActionID?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+      }
+      let gridColumns = isSquareCollectionGrid
+        ? [GridItem(.adaptive(minimum: 172, maximum: 210), spacing: 20, alignment: .top)]
+        : [GridItem(.adaptive(minimum: 225, maximum: 300), spacing: 18, alignment: .top)]
       LazyVGrid(
-        columns: [GridItem(.adaptive(minimum: 225, maximum: 300), spacing: 18)],
+        columns: gridColumns,
         spacing: 22
       ) {
         ForEach(videos) { video in
@@ -446,7 +512,7 @@ struct ChannelDetailView: View {
             runningActionKey: runningActionKey,
             pluginID: pluginID,
             onPlay: {
-              model.playPluginVideo(video, from: plugin)
+              model.openOrPlayPluginItem(video, from: plugin)
             },
             onAction: { action in
               model.runPluginAction(action, plugin: plugin, video: video)
@@ -457,9 +523,45 @@ struct ChannelDetailView: View {
     }
   }
 
+  private static func groupVideos(_ videos: [PluginVideoItem]) -> [PluginVideoGroup] {
+    var order: [String] = []
+    var map: [String: (title: String, artworkURL: URL?, items: [PluginVideoItem])] = [:]
+    for video in videos {
+      let key = (video.groupID?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
+        ?? (video.groupTitle?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
+        ?? video.resolvedPresenter
+      if map[key] == nil {
+        order.append(key)
+        let title = (video.groupTitle?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
+          ?? video.resolvedPresenter
+        let artworkURL = video.parsedGroupArtworkURL ?? video.parsedThumbnailURL
+        map[key] = (title: title, artworkURL: artworkURL, items: [video])
+      } else {
+        map[key]?.items.append(video)
+      }
+    }
+    return order.compactMap { id in
+      guard let entry = map[id] else { return nil }
+      let badges = Set(entry.items.compactMap {
+        $0.badge?.trimmingCharacters(in: .whitespacesAndNewlines)
+      }.filter { !$0.isEmpty })
+      let allHaveBadge = !entry.items.isEmpty && entry.items.allSatisfy {
+        ($0.badge?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+      }
+      let groupBadge = (allHaveBadge && badges.count == 1) ? badges.first : nil
+      return PluginVideoGroup(
+        id: id,
+        title: entry.title,
+        artworkURL: entry.artworkURL,
+        items: entry.items,
+        badge: groupBadge
+      )
+    }
+  }
+
   private func listOnlySkeletonView(layout: PluginFeedLayout) -> some View {
     Group {
-      if layout == .list {
+      if layout == .list || layout == .groupedList || layout == .editorial {
         VStack(spacing: 0) {
           ForEach(0..<6, id: \.self) { idx in
             HStack(spacing: 14) {
@@ -489,7 +591,7 @@ struct ChannelDetailView: View {
         }
       } else {
         LazyVGrid(
-          columns: [GridItem(.adaptive(minimum: 225, maximum: 300), spacing: 18)],
+          columns: [GridItem(.adaptive(minimum: 225, maximum: 300), spacing: 18, alignment: .top)],
           spacing: 22
         ) {
           ForEach(0..<8, id: \.self) { _ in
@@ -585,7 +687,7 @@ struct ChannelDetailView: View {
         )
         .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .trailing)))
       } else {
-        HeaderIconButton(icon: "magnifyingglass", helpText: "搜索视频") {
+        PluginIconButton(icon: "magnifyingglass", helpText: "搜索视频") {
           withAnimation(.easeOut(duration: 0.16)) {
             isSearchExpanded = true
           }
@@ -617,7 +719,7 @@ struct ChannelDetailView: View {
       if let folderAction {
         let actionKey = "\(pluginID)::channel::\(folderAction.id)"
         let isRunning = model.pluginManager.runningActionKey == actionKey
-        HeaderIconButton(
+        PluginIconButton(
           icon: folderAction.icon ?? "folder",
           helpText: folderAction.title,
           disabled: model.pluginManager.runningActionKey != nil && !isRunning
@@ -629,7 +731,7 @@ struct ChannelDetailView: View {
       if let clearAction {
         let actionKey = "\(pluginID)::channel::\(clearAction.id)"
         let isRunning = model.pluginManager.runningActionKey == actionKey
-        HeaderPillButton(
+        PluginPillButton(
           icon: clearAction.icon ?? "trash",
           title: clearAction.title,
           isLoading: isRunning,
@@ -641,6 +743,72 @@ struct ChannelDetailView: View {
     }
   }
 
+  private func selectFilterFromControl(_ filter: PluginFilter, plugin: InstalledPlugin, pluginID: String) {
+    var target = filter
+    if filter.parent == nil, let firstChild = plugin.manifest.childFilters(for: filter.id).first {
+      target = firstChild
+    }
+    isEditorialShowingAll = false
+    if target.mode != "stage" && model.hasMedia && !model.isPaused {
+      model.mpv.setFlag("pause", true)
+    }
+    model.pluginManager.isStageHistoryExpanded = false
+    model.pluginManager.selectFilter(target.id, for: pluginID)
+  }
+
+  private func isFilterSelected(_ filter: PluginFilter, activeFilter: String, manifest: PluginManifest) -> Bool {
+    if filter.id == activeFilter { return true }
+    return manifest.childFilters(for: filter.id).contains { $0.id == activeFilter }
+  }
+
+  @ViewBuilder
+  private func channelUtilityButtons(
+    pluginID: String,
+    brand: PluginBrand,
+    feed: PluginManager.FeedState,
+    refreshAction: PluginAction?,
+    style: PluginIconButton.Style,
+    showHistory: Bool,
+    showFeedLoadingSpinner: Bool
+  ) -> some View {
+    let refreshKey = refreshAction.map { "\(pluginID)::channel::\($0.id)" }
+    let isRefreshRunning = refreshKey != nil && model.pluginManager.runningActionKey == refreshKey
+
+    PluginIconButton(
+      icon: "arrow.clockwise",
+      helpText: refreshAction?.title ?? "刷新内容",
+      style: style,
+      isLoading: isRefreshRunning || (showFeedLoadingSpinner && refreshAction == nil && feed.isLoading),
+      disabled: isRefreshRunning || feed.isLoading || (refreshAction != nil && model.pluginManager.runningActionKey != nil)
+    ) {
+      if let refreshAction {
+        model.runPluginAction(refreshAction, plugin: plugin)
+      } else {
+        model.pluginManager.refresh(pluginID: pluginID)
+      }
+    }
+
+    if showHistory {
+      PluginIconButton(
+        icon: "clock.arrow.circlepath",
+        helpText: "播放历史",
+        style: style,
+        active: model.pluginManager.activeChannelPanel == .history
+      ) {
+        model.pluginManager.toggleChannelPanel(.history)
+      }
+    }
+
+    PluginIconButton(
+      icon: "gearshape",
+      helpText: "\(brand.displayName)设置",
+      style: style,
+      active: model.pluginManager.activeChannelPanel == .settings
+    ) {
+      model.pluginManager.toggleChannelPanel(.settings)
+    }
+  }
+
   private func stageFloatingTopOverlay(
     pluginID: String,
     brand: PluginBrand,
@@ -648,15 +816,14 @@ struct ChannelDetailView: View {
     isStageMode: Bool
   ) -> some View {
     let activeFilter = model.pluginManager.selectedFilterID(for: pluginID)
-    let filters = plugin.manifest.effectiveFilters
+    let allFilters = plugin.manifest.effectiveFilters
+    let filters = plugin.manifest.hasHierarchicalFilters ? plugin.manifest.primaryFilters : allFilters
     let channelActions = model.pluginManager.effectiveChannelActions(for: plugin)
     let primaryActions = Array(channelActions.prefix(2))
     let statusAction = model.pluginManager.effectiveStatusAction(for: plugin)
     let statusActionKey = statusAction.map { "\(pluginID)::channel::\($0.id)" }
     let isStatusRunning = statusActionKey != nil && model.pluginManager.runningActionKey == statusActionKey
     let refreshAction = isStageMode ? model.pluginManager.effectiveRefreshAction(for: plugin) : nil
-    let refreshKey = refreshAction.map { "\(pluginID)::channel::\($0.id)" }
-    let isRefreshRunning = refreshKey != nil && model.pluginManager.runningActionKey == refreshKey
 
     return ZStack(alignment: .top) {
       if isStageMode && model.hasMedia {
@@ -685,22 +852,21 @@ struct ChannelDetailView: View {
 
       HStack(alignment: .center, spacing: 10) {
         HStack(spacing: 8) {
-          StageFloatingPillButton(icon: "chevron.left", title: "首页") {
+          PluginPillButton(icon: "chevron.left", title: "首页", style: .floating) {
             model.leaveChannelToHome()
           }
 
           if filters.count > 1 {
             HStack(spacing: 2) {
               ForEach(filters) { filter in
-                StageFloatingSegmentPill(
+                PluginSegmentPill(
                   title: filter.title,
-                  selected: activeFilter == filter.id
+                  selected: plugin.manifest.hasHierarchicalFilters
+                    ? isFilterSelected(filter, activeFilter: activeFilter, manifest: plugin.manifest)
+                    : activeFilter == filter.id,
+                  style: .stage
                 ) {
-                  if filter.mode != "stage" && model.hasMedia && !model.isPaused {
-                    model.mpv.setFlag("pause", true)
-                  }
-                  model.pluginManager.isStageHistoryExpanded = false
-                  model.pluginManager.selectFilter(filter.id, for: pluginID)
+                  selectFilterFromControl(filter, plugin: plugin, pluginID: pluginID)
                 }
               }
             }
@@ -723,9 +889,10 @@ struct ChannelDetailView: View {
           ForEach(primaryActions) { action in
             let actionKey = "\(pluginID)::channel::\(action.id)"
             let isRunning = model.pluginManager.runningActionKey == actionKey
-            StageFloatingPillButton(
+            PluginPillButton(
               icon: action.icon,
               title: action.title,
+              style: .floating,
               isLoading: isRunning,
               disabled: model.pluginManager.runningActionKey != nil && !isRunning
             ) {
@@ -748,34 +915,15 @@ struct ChannelDetailView: View {
           }
 
           HStack(spacing: 4) {
-            StageUtilityIconButton(
-              icon: "arrow.clockwise",
-              helpText: refreshAction?.title ?? "刷新内容",
-              isLoading: isRefreshRunning,
-              disabled: isRefreshRunning || feed.isLoading || (refreshAction != nil && model.pluginManager.runningActionKey != nil)
-            ) {
-              if let refreshAction {
-                model.runPluginAction(refreshAction, plugin: plugin)
-              } else {
-                model.pluginManager.refresh(pluginID: pluginID)
-              }
-            }
-
-            StageUtilityIconButton(
-              icon: "clock.arrow.circlepath",
-              helpText: "播放历史",
-              active: model.pluginManager.activeChannelPanel == .history
-            ) {
-              model.pluginManager.toggleChannelPanel(.history)
-            }
-
-            StageUtilityIconButton(
-              icon: "gearshape",
-              helpText: "\(brand.displayName)设置",
-              active: model.pluginManager.activeChannelPanel == .settings
-            ) {
-              model.pluginManager.toggleChannelPanel(.settings)
-            }
+            channelUtilityButtons(
+              pluginID: pluginID,
+              brand: brand,
+              feed: feed,
+              refreshAction: refreshAction,
+              style: .utility,
+              showHistory: true,
+              showFeedLoadingSpinner: false
+            )
           }
           .padding(.horizontal, 7)
           .padding(.vertical, 4)
@@ -807,25 +955,108 @@ struct ChannelDetailView: View {
   ) -> some View {
     let activeFilter = model.pluginManager.selectedFilterID(for: pluginID)
     let filters = plugin.manifest.effectiveFilters
+    let isHierarchical = plugin.manifest.hasHierarchicalFilters
+    let primaryFilters = isHierarchical ? plugin.manifest.primaryFilters : []
+    let activePrimary = plugin.manifest.activePrimaryFilter(for: activeFilter)
+    let secondaryFilters = isHierarchical
+      ? (activePrimary.map { plugin.manifest.childFilters(for: $0.id) } ?? [])
+      : filters
+    let inlineFilters = !isHierarchical && (plugin.manifest.inlineFiltersInTopBar == true)
+    let showSecondaryRow = inlineFilters ? false : (isHierarchical ? !secondaryFilters.isEmpty : filters.count > 1)
     let channelActions = model.pluginManager.effectiveChannelActions(for: plugin)
     let primaryActions = Array(channelActions.prefix(2))
     let overflowActions = Array(channelActions.dropFirst(2))
 
     return VStack(spacing: 0) {
       HStack(spacing: 12) {
-        HeaderPillButton(icon: "chevron.left", title: "首页") {
-          model.leaveChannelToHome()
+        if plugin.logoURL != nil {
+          PluginLogoView(plugin: plugin, size: 28)
+            .help(brand.displayName)
         }
 
-        Text(brand.wordmark)
-          .font(.system(size: 13, weight: .black, design: .rounded))
-          .foregroundStyle(.white)
-          .padding(.horizontal, 9)
-          .padding(.vertical, 3.5)
-          .background(
-            Capsule(style: .continuous)
-              .fill(Color(hex: brand.primaryHex))
-          )
+        if plugin.manifest.compactBackButton == true {
+          let headerBackAction = feed.header?.backAction
+          let backKey = headerBackAction.map { "\(pluginID)::channel::\($0.id)" }
+          let isBackLoading = backKey != nil && model.pluginManager.runningActionKey == backKey
+          let backDisabled = headerBackAction != nil && model.pluginManager.runningActionKey != nil && !isBackLoading
+          let defaultFilterID = plugin.manifest.defaultFilterID ?? plugin.manifest.effectiveFilters.first?.id ?? "default"
+          let backHelpText: String = {
+            if isEditorialShowingAll { return "返回上一级" }
+            if let title = headerBackAction?.title, !title.isEmpty { return title }
+            return "返回上一级"
+          }()
+          PluginIconButton(
+            icon: "chevron.left",
+            helpText: backHelpText,
+            isLoading: !isEditorialShowingAll && isBackLoading,
+            disabled: !isEditorialShowingAll && backDisabled
+          ) {
+            if isEditorialShowingAll {
+              isEditorialShowingAll = false
+            } else if let backAction = headerBackAction {
+              model.runPluginAction(backAction, plugin: plugin)
+            } else if activeFilter != defaultFilterID {
+              let defaultMode = plugin.manifest.effectiveFilters.first { $0.id == defaultFilterID }?.mode
+              if defaultMode != "stage" && model.hasMedia && !model.isPaused {
+                model.mpv.setFlag("pause", true)
+              }
+              model.pluginManager.isStageHistoryExpanded = false
+              model.pluginManager.selectFilter(defaultFilterID, for: pluginID)
+            } else {
+              model.leaveChannelToHome()
+            }
+          }
+        } else {
+          PluginPillButton(icon: "chevron.left", title: "首页") {
+            model.leaveChannelToHome()
+          }
+        }
+
+        if plugin.logoURL == nil {
+          Text(brand.wordmark)
+            .font(.system(size: 13, weight: .black, design: .rounded))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 3.5)
+            .background(
+              Capsule(style: .continuous)
+                .fill(Color(hex: brand.primaryHex))
+            )
+        }
+
+        if isHierarchical {
+          HStack(spacing: 6) {
+            ForEach(primaryFilters) { filter in
+              PluginSegmentPill(
+                title: filter.title,
+                selected: isFilterSelected(filter, activeFilter: activeFilter, manifest: plugin.manifest)
+              ) {
+                selectFilterFromControl(filter, plugin: plugin, pluginID: pluginID)
+              }
+            }
+          }
+        } else if inlineFilters {
+          HStack(spacing: 6) {
+            ForEach(filters) { filter in
+              if filter.iconOnly == true {
+                PluginIconButton(
+                  icon: filter.icon ?? "minimal.home",
+                  helpText: filter.title,
+                  active: activeFilter == filter.id
+                ) {
+                  selectFilterFromControl(filter, plugin: plugin, pluginID: pluginID)
+                }
+              } else {
+                PluginSegmentPill(
+                  title: filter.title,
+                  selected: activeFilter == filter.id
+                ) {
+                  selectFilterFromControl(filter, plugin: plugin, pluginID: pluginID)
+                }
+              }
+            }
+          }
+        }
 
         if let status = feed.statusText?.trimmingCharacters(in: .whitespacesAndNewlines),
            !status.isEmpty {
@@ -849,13 +1080,24 @@ struct ChannelDetailView: View {
         ForEach(primaryActions) { action in
           let actionKey = "\(pluginID)::channel::\(action.id)"
           let isRunning = model.pluginManager.runningActionKey == actionKey
-          HeaderPillButton(
-            icon: action.icon,
-            title: action.title,
-            isLoading: isRunning,
-            disabled: model.pluginManager.runningActionKey != nil && !isRunning
-          ) {
-            model.runPluginAction(action, plugin: plugin)
+          if action.iconOnly == true {
+            PluginIconButton(
+              icon: action.icon ?? "magnifyingglass",
+              helpText: action.title,
+              isLoading: isRunning,
+              disabled: model.pluginManager.runningActionKey != nil && !isRunning
+            ) {
+              model.runPluginAction(action, plugin: plugin)
+            }
+          } else {
+            PluginPillButton(
+              icon: action.icon,
+              title: action.title,
+              isLoading: isRunning,
+              disabled: model.pluginManager.runningActionKey != nil && !isRunning
+            ) {
+              model.runPluginAction(action, plugin: plugin)
+            }
           }
         }
 
@@ -893,38 +1135,19 @@ struct ChannelDetailView: View {
           .help("更多操作")
         }
 
-        let refreshAction = model.pluginManager.selectedFilterMode(for: plugin) == "stage"
+        let hasStageFilter = model.pluginManager.stageFilterID(for: plugin) != nil
+        let refreshAction = (!hasStageFilter || model.pluginManager.selectedFilterMode(for: plugin) == "stage")
           ? model.pluginManager.effectiveRefreshAction(for: plugin)
           : nil
-        let refreshKey = refreshAction.map { "\(pluginID)::channel::\($0.id)" }
-        let isRefreshRunning = refreshKey != nil && model.pluginManager.runningActionKey == refreshKey
-        HeaderIconButton(
-          icon: "arrow.clockwise",
-          helpText: refreshAction?.title ?? "刷新内容",
-          disabled: isRefreshRunning || feed.isLoading || (refreshAction != nil && model.pluginManager.runningActionKey != nil)
-        ) {
-          if let refreshAction {
-            model.runPluginAction(refreshAction, plugin: plugin)
-          } else {
-            model.pluginManager.refresh(pluginID: pluginID)
-          }
-        }
-
-        HeaderIconButton(
-          icon: "clock.arrow.circlepath",
-          helpText: "播放历史",
-          active: model.pluginManager.activeChannelPanel == .history
-        ) {
-          model.pluginManager.toggleChannelPanel(.history)
-        }
-
-        HeaderIconButton(
-          icon: "gearshape",
-          helpText: "\(brand.displayName)设置",
-          active: model.pluginManager.activeChannelPanel == .settings
-        ) {
-          model.pluginManager.toggleChannelPanel(.settings)
-        }
+        channelUtilityButtons(
+          pluginID: pluginID,
+          brand: brand,
+          feed: feed,
+          refreshAction: refreshAction,
+          style: .header,
+          showHistory: plugin.manifest.hideHistoryToolbarButton != true,
+          showFeedLoadingSpinner: true
+        )
       }
       .padding(.horizontal, 20)
       .frame(height: 44)
@@ -934,19 +1157,15 @@ struct ChannelDetailView: View {
         model.handleVideoDoubleClick()
       }
 
-      if filters.count > 1 {
+      if showSecondaryRow {
         ScrollView(.horizontal, showsIndicators: false) {
           HStack(spacing: 8) {
-            ForEach(filters) { filter in
-              CategoryTabPill(
+            ForEach(secondaryFilters) { filter in
+              PluginSegmentPill(
                 title: filter.title,
                 selected: activeFilter == filter.id
               ) {
-                if filter.mode != "stage" && model.hasMedia && !model.isPaused {
-                  model.mpv.setFlag("pause", true)
-                }
-                model.pluginManager.isStageHistoryExpanded = false
-                model.pluginManager.selectFilter(filter.id, for: pluginID)
+                selectFilterFromControl(filter, plugin: plugin, pluginID: pluginID)
               }
             }
           }
@@ -1055,7 +1274,7 @@ struct ChannelDetailView: View {
       Image(systemName: "tray")
         .font(.system(size: 26, weight: .light))
         .foregroundStyle(Theme.mutedIcon)
-      Text(statusText?.isEmpty == false ? statusText! : "暂无视频内容")
+      Text(statusText?.isEmpty == false ? statusText! : "暂无内容")
         .font(.callout)
         .foregroundStyle(Theme.secondaryText)
       EnergyActionButton(title: "刷新") {
@@ -1104,1337 +1323,5 @@ struct ChannelDetailView: View {
     .onAppear {
       model.pluginManager.loadMore(pluginID: pluginID)
     }
-  }
-}
-
-private struct HeroVideoBanner: View {
-  let video: PluginVideoItem
-  let brand: PluginBrand
-  let isResolving: Bool
-  let historyItem: PluginHistoryItem?
-  let itemActions: [PluginAction]
-  let runningActionKey: String?
-  let pluginID: String
-  let onPlay: () -> Void
-  let onAction: (PluginAction) -> Void
-
-  @State private var isHovered = false
-
-  private var primaryItemAction: PluginAction? {
-    itemActions.first { $0.destructive != true }
-  }
-
-  var body: some View {
-    let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-    let brandColor = Color(hex: brand.primaryHex)
-
-    ZStack(alignment: .bottomLeading) {
-      Button(action: onPlay) {
-        ZStack(alignment: .bottomLeading) {
-          PluginImageView(url: video.parsedHeroImageURL)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .scaleEffect(isHovered ? 1.02 : 1.0)
-            .animation(.easeOut(duration: 0.35), value: isHovered)
-
-          LinearGradient(
-            colors: [
-              Theme.mediaScrim.opacity(0.92),
-              Theme.mediaScrim.opacity(0.64),
-              Theme.mediaScrim.opacity(0.18)
-            ],
-            startPoint: .leading,
-            endPoint: .trailing
-          )
-
-          LinearGradient(
-            colors: [
-              Theme.mediaScrim.opacity(0.86),
-              Color.clear
-            ],
-            startPoint: .bottom,
-            endPoint: .center
-          )
-        }
-        .contentShape(shape)
-      }
-      .buttonStyle(.plain)
-      .pointerCursor()
-
-      VStack(alignment: .leading, spacing: 10) {
-        HStack(spacing: 8) {
-          HStack(spacing: 5) {
-            Circle().fill(brandColor).frame(width: 6, height: 6)
-            Text("最新内容")
-              .font(.caption2.weight(.semibold))
-              .foregroundStyle(Theme.onMediaText)
-          }
-          .padding(.horizontal, 9)
-          .padding(.vertical, 3.5)
-          .background(Theme.mediaScrim.opacity(0.72), in: Capsule())
-
-          if let badge = video.badge, !badge.isEmpty {
-            Text(badge)
-              .font(.caption2.weight(.medium))
-              .foregroundStyle(Theme.onMediaText)
-              .padding(.horizontal, 9)
-              .padding(.vertical, 3.5)
-              .background(Theme.mediaScrim.opacity(0.78), in: Capsule())
-              .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 1))
-          }
-
-          if let context = video.context {
-            Text(context)
-              .font(.caption2)
-              .foregroundStyle(Theme.onMediaSecondary)
-              .padding(.horizontal, 9)
-              .padding(.vertical, 3.5)
-              .background(Color.white.opacity(0.14), in: Capsule())
-          }
-        }
-        .allowsHitTesting(false)
-
-        Text(video.title)
-          .font(.title2.weight(.bold))
-          .foregroundStyle(Theme.onMediaText)
-          .lineLimit(2)
-          .frame(maxWidth: 620, alignment: .leading)
-          .allowsHitTesting(false)
-
-        HStack(spacing: 8) {
-          Text(video.resolvedPresenter)
-            .font(.callout.weight(.medium))
-            .foregroundStyle(Theme.onMediaText)
-          if let dur = video.duration, dur > 0 {
-            Text("·")
-            Text(TimeFormat.string(from: dur)).monospacedDigit()
-          }
-        }
-        .font(.caption)
-        .foregroundStyle(Theme.onMediaSecondary)
-        .allowsHitTesting(false)
-
-        if let summary = video.summary {
-          Text(summary)
-            .font(.caption)
-            .foregroundStyle(Theme.onMediaSecondary)
-            .lineLimit(2)
-            .frame(maxWidth: 580, alignment: .leading)
-            .allowsHitTesting(false)
-        }
-
-        HStack(spacing: 10) {
-          Button(action: onPlay) {
-            HStack(spacing: 7) {
-              if isResolving {
-                ProgressView().controlSize(.small).colorScheme(.light)
-              } else {
-                Image(systemName: "play.fill").font(.system(size: 11))
-              }
-              Text(playButtonTitle)
-                .font(.callout.weight(.semibold))
-            }
-            .foregroundStyle(Color(hex: 0x0D0E12))
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background(Color(hex: 0xF1F3F4), in: Capsule())
-            .contentShape(Capsule())
-          }
-          .buttonStyle(SnappyButtonStyle())
-          .pointerCursor()
-
-          if let action = primaryItemAction {
-            let actionKey = "\(pluginID)::\(video.id)::\(action.id)"
-            let isActionRunning = runningActionKey == actionKey
-            Button {
-              onAction(action)
-            } label: {
-              HStack(spacing: 6) {
-                if isActionRunning {
-                  ProgressView().controlSize(.small).colorScheme(.dark)
-                } else if let icon = action.icon, !icon.isEmpty {
-                  Image(systemName: icon).font(.system(size: 11.5))
-                }
-                Text(action.title)
-                  .font(.callout.weight(.medium))
-              }
-              .foregroundStyle(Theme.onMediaText)
-              .padding(.horizontal, 14)
-              .padding(.vertical, 8)
-              .background(Theme.mediaScrim.opacity(0.65), in: Capsule(style: .continuous))
-              .overlay(Capsule(style: .continuous).stroke(Color.white.opacity(0.24), lineWidth: 1))
-              .contentShape(Capsule(style: .continuous))
-            }
-            .buttonStyle(SnappyButtonStyle())
-            .disabled(runningActionKey != nil && !isActionRunning)
-            .pointerCursor(runningActionKey == nil || isActionRunning)
-          }
-
-          ForEach((video.topics ?? []).prefix(3), id: \.self) { topic in
-            Text(topic)
-              .font(.caption2)
-              .foregroundStyle(Theme.onMediaSecondary)
-              .padding(.horizontal, 9)
-              .padding(.vertical, 4)
-              .background(Color.white.opacity(0.14), in: Capsule())
-              .allowsHitTesting(false)
-          }
-        }
-        .padding(.top, 2)
-      }
-      .padding(24)
-    }
-    .frame(height: 276)
-    .clipShape(shape)
-    .overlay(
-      shape.stroke(isHovered ? Theme.surfaceBorderStrong : Theme.surfaceBorder, lineWidth: 1)
-    )
-    .shadow(color: Theme.shadowColor, radius: 10, y: 3)
-    .onHover { isHovered = $0 }
-    .pluginVideoContextMenu(itemActions: itemActions, onPlay: onPlay, onAction: onAction)
-  }
-
-  private var playButtonTitle: String {
-    if isResolving { return "正在解析…" }
-    if let historyItem, historyItem.lastPosition > 5, !historyItem.isFinished {
-      return "继续观看 (\(TimeFormat.string(from: historyItem.lastPosition)))"
-    }
-    return "立即观看"
-  }
-}
-
-private struct PluginVideoCard: View {
-  let video: PluginVideoItem
-  let brand: PluginBrand
-  let isResolving: Bool
-  let historyItem: PluginHistoryItem?
-  let itemActions: [PluginAction]
-  let runningActionKey: String?
-  let pluginID: String
-  let onPlay: () -> Void
-  let onAction: (PluginAction) -> Void
-
-  @State private var isHovered = false
-
-  private var primaryItemAction: PluginAction? {
-    itemActions.first { $0.destructive != true }
-  }
-
-  var body: some View {
-    let thumbShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-
-    VStack(alignment: .leading, spacing: 9) {
-      ZStack(alignment: .topTrailing) {
-        Button(action: onPlay) {
-          ZStack {
-            PluginImageView(url: video.parsedThumbnailURL)
-              .aspectRatio(16 / 9, contentMode: .fill)
-
-            if isHovered || isResolving {
-              Theme.mediaScrim.opacity(0.40)
-              ZStack {
-                Circle()
-                  .fill(Color.clear)
-                  .frame(width: 42, height: 42)
-                  .energySurface(Circle(), style: .floating)
-                  .overlay(Circle().stroke(Theme.surfaceBorderStrong, lineWidth: 1))
-                if isResolving {
-                  ProgressView().controlSize(.small)
-                } else {
-                  Image(systemName: "play.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.brightText)
-                    .offset(x: 1)
-                }
-              }
-              .transition(.opacity)
-            }
-
-            if let badge = video.badge, !badge.isEmpty {
-              VStack {
-                HStack {
-                  Text(badge)
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(Theme.onMediaText)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2.5)
-                    .background(
-                      Theme.mediaScrim.opacity(0.80),
-                      in: Capsule(style: .continuous)
-                    )
-                    .padding(8)
-                  Spacer()
-                }
-                Spacer()
-              }
-            }
-
-            VStack {
-              Spacer()
-              HStack {
-                Spacer()
-                if let dur = video.duration, dur > 0 {
-                  Text(TimeFormat.string(from: dur))
-                    .font(.caption2.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(Theme.onMediaText)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2.5)
-                    .background(
-                      Theme.mediaScrim.opacity(0.80),
-                      in: Capsule(style: .continuous)
-                    )
-                    .padding(8)
-                }
-              }
-            }
-
-            if let progress = historyItem?.progress, progress > 0.02 {
-              VStack {
-                Spacer()
-                GeometryReader { geo in
-                  let barWidth = geo.size.width * min(max(progress, 0), 1)
-                  ZStack(alignment: .leading) {
-                    Rectangle().fill(Theme.mediaScrim.opacity(0.65))
-                    if historyItem?.isFinished == true {
-                      Rectangle()
-                        .fill(Color(hex: brand.primaryHex))
-                        .frame(width: barWidth)
-                    } else {
-                      Rectangle()
-                        .fill(Theme.energyBeamGradient)
-                        .frame(width: barWidth)
-                    }
-                  }
-                }
-                .frame(height: 3)
-              }
-            }
-          }
-          .aspectRatio(16 / 9, contentMode: .fit)
-          .clipShape(thumbShape)
-          .contentShape(thumbShape)
-        }
-        .buttonStyle(.plain)
-        .pointerCursor()
-
-        if isHovered, let action = primaryItemAction {
-          let actionKey = "\(pluginID)::\(video.id)::\(action.id)"
-          let isActionRunning = runningActionKey == actionKey
-          Button {
-            onAction(action)
-          } label: {
-            Group {
-              if isActionRunning {
-                ProgressView().controlSize(.mini)
-              } else {
-                Image(systemName: action.icon ?? "ellipsis")
-                  .font(.system(size: 12, weight: .semibold))
-                  .foregroundStyle(Theme.brightText)
-              }
-            }
-            .frame(width: 28, height: 28)
-            .energySurface(Circle(), style: .floating)
-            .overlay(Circle().stroke(Theme.surfaceBorderStrong, lineWidth: 1))
-            .contentShape(Circle())
-          }
-          .buttonStyle(SnappyButtonStyle())
-          .disabled(runningActionKey != nil && !isActionRunning)
-          .pointerCursor(runningActionKey == nil || isActionRunning)
-          .help(action.title)
-          .padding(8)
-          .transition(.opacity)
-        }
-      }
-      .aspectRatio(16 / 9, contentMode: .fit)
-      .overlay(
-        thumbShape.stroke(isHovered ? Theme.surfaceBorderStrong : Theme.surfaceBorder, lineWidth: 1)
-          .allowsHitTesting(false)
-      )
-      .scaleEffect(isHovered ? 1.02 : 1.0)
-      .animation(.spring(response: 0.22, dampingFraction: 0.85), value: isHovered)
-
-      Button(action: onPlay) {
-        VStack(alignment: .leading, spacing: 4) {
-          Text(video.title)
-            .font(.callout.weight(.medium))
-            .foregroundStyle(Theme.primaryText)
-            .lineLimit(2)
-            .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-          Text(video.resolvedPresenter)
-            .font(.caption)
-            .foregroundStyle(Theme.secondaryText)
-            .lineLimit(1)
-        }
-        .contentShape(Rectangle())
-      }
-      .buttonStyle(.plain)
-      .pointerCursor()
-    }
-    .onHover { isHovered = $0 }
-    .pluginVideoContextMenu(itemActions: itemActions, onPlay: onPlay, onAction: onAction)
-  }
-}
-
-private struct PluginVideoListRow: View {
-  let video: PluginVideoItem
-  let brand: PluginBrand
-  let isResolving: Bool
-  let historyItem: PluginHistoryItem?
-  let itemActions: [PluginAction]
-  let runningActionKey: String?
-  let pluginID: String
-  let onPlay: () -> Void
-  let onAction: (PluginAction) -> Void
-
-  @State private var isHovered = false
-
-  private var primaryAction: PluginAction? {
-    itemActions.first { $0.destructive != true }
-  }
-
-  private var destructiveAction: PluginAction? {
-    itemActions.first { $0.destructive == true }
-  }
-
-  private var metadataParts: [String] {
-    var parts = [video.resolvedPresenter]
-    if let context = video.context?.trimmingCharacters(in: .whitespacesAndNewlines), !context.isEmpty {
-      parts.append(context)
-    }
-    return parts
-  }
-
-  var body: some View {
-    let thumbShape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-    let rowShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-
-    HStack(spacing: 14) {
-      Button(action: onPlay) {
-        HStack(spacing: 14) {
-          ZStack {
-            PluginImageView(url: video.parsedThumbnailURL)
-              .aspectRatio(16 / 9, contentMode: .fill)
-              .frame(width: 112, height: 63)
-
-            if isHovered || isResolving {
-              Theme.mediaScrim.opacity(0.42)
-              ZStack {
-                Circle()
-                  .fill(Color.clear)
-                  .frame(width: 26, height: 26)
-                  .energySurface(Circle(), style: .floating)
-                  .overlay(Circle().stroke(Theme.surfaceBorderStrong, lineWidth: 1))
-                if isResolving {
-                  ProgressView().controlSize(.mini)
-                } else {
-                  Image(systemName: "play.fill")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Theme.brightText)
-                    .offset(x: 0.5)
-                }
-              }
-              .transition(.opacity)
-            }
-
-            if let progress = historyItem?.progress, progress > 0.02 {
-              VStack {
-                Spacer()
-                GeometryReader { geo in
-                  let barWidth = geo.size.width * min(max(progress, 0), 1)
-                  ZStack(alignment: .leading) {
-                    Rectangle().fill(Theme.mediaScrim.opacity(0.65))
-                    if historyItem?.isFinished == true {
-                      Rectangle()
-                        .fill(Color(hex: brand.primaryHex))
-                        .frame(width: barWidth)
-                    } else {
-                      Rectangle()
-                        .fill(Theme.energyBeamGradient)
-                        .frame(width: barWidth)
-                    }
-                  }
-                }
-                .frame(height: 2.5)
-              }
-            }
-          }
-          .frame(width: 112, height: 63)
-          .clipShape(thumbShape)
-          .overlay(
-            thumbShape.stroke(isHovered ? Theme.surfaceBorderStrong : Theme.surfaceBorder, lineWidth: 1)
-          )
-
-          VStack(alignment: .leading, spacing: 5) {
-            Text(video.title)
-              .font(.callout.weight(.medium))
-              .foregroundStyle(isHovered ? Theme.brightText : Theme.primaryText)
-              .lineLimit(1)
-              .truncationMode(.tail)
-
-            HStack(spacing: 6) {
-              ForEach(Array(metadataParts.enumerated()), id: \.offset) { idx, part in
-                if idx > 0 {
-                  Text("·")
-                    .foregroundStyle(Theme.mutedIcon)
-                }
-                Text(part)
-                  .lineLimit(1)
-              }
-            }
-            .font(.caption)
-            .foregroundStyle(Theme.secondaryText)
-          }
-          .frame(maxWidth: .infinity, alignment: .leading)
-
-          Spacer(minLength: 8)
-        }
-        .contentShape(Rectangle())
-      }
-      .buttonStyle(.plain)
-      .pointerCursor()
-
-      HStack(spacing: 6) {
-        let isDownloadedIcon = primaryAction?.icon == "checkmark.circle"
-        if let badge = video.badge?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !badge.isEmpty,
-           !isDownloadedIcon {
-          Text(badge)
-            .font(.caption2.weight(.medium))
-            .foregroundStyle(Theme.accent)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(Capsule(style: .continuous).fill(Theme.energyContainer))
-            .overlay(Capsule(style: .continuous).stroke(Theme.energyContainerBorder, lineWidth: 1))
-        }
-
-        if let dur = video.duration, dur > 0 {
-          Text(TimeFormat.string(from: dur))
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(Theme.secondaryText)
-            .frame(minWidth: 40, alignment: .trailing)
-            .padding(.trailing, 4)
-        }
-
-        if let action = primaryAction {
-          let actionKey = "\(pluginID)::\(video.id)::\(action.id)"
-          let isRunning = runningActionKey == actionKey
-          let isDisabled = runningActionKey != nil && !isRunning
-          let isCompleted = action.icon == "checkmark.circle"
-          ListRowActionButton(
-            icon: action.icon ?? "ellipsis",
-            helpText: action.title,
-            isLoading: isRunning,
-            disabled: isDisabled,
-            tint: isCompleted ? Theme.accent : nil,
-            restingOpacity: isCompleted ? (isHovered || isRunning ? 1.0 : 0.88) : (isHovered || isRunning ? 1.0 : 0.6)
-          ) {
-            onAction(action)
-          }
-        }
-
-        if let action = destructiveAction {
-          let actionKey = "\(pluginID)::\(video.id)::\(action.id)"
-          let isRunning = runningActionKey == actionKey
-          let isDisabled = runningActionKey != nil && !isRunning
-          ListRowActionButton(
-            icon: action.icon ?? "trash",
-            helpText: action.title,
-            isLoading: isRunning,
-            disabled: isDisabled,
-            restingOpacity: isHovered || isRunning ? 0.95 : 0.48
-          ) {
-            onAction(action)
-          }
-        }
-      }
-    }
-    .padding(.horizontal, 12)
-    .padding(.vertical, 10)
-    .background(rowShape.fill(isHovered ? Theme.pillBg : Color.clear))
-    .animation(.easeOut(duration: 0.12), value: isHovered)
-    .onHover { isHovered = $0 }
-    .pluginVideoContextMenu(itemActions: itemActions, onPlay: onPlay, onAction: onAction)
-  }
-}
-
-private extension View {
-  func pluginVideoContextMenu(
-    itemActions: [PluginAction],
-    onPlay: @escaping () -> Void,
-    onAction: @escaping (PluginAction) -> Void
-  ) -> some View {
-    contextMenu {
-      Button("播放") {
-        onPlay()
-      }
-      if !itemActions.isEmpty {
-        Divider()
-        ForEach(itemActions) { action in
-          Button(role: action.destructive == true ? .destructive : nil) {
-            onAction(action)
-          } label: {
-            if let icon = action.icon, !icon.isEmpty {
-              Label(action.title, systemImage: icon)
-            } else {
-              Text(action.title)
-            }
-          }
-        }
-      }
-    }
-  }
-}
-
-private struct ListRowActionButton: View {
-  let icon: String
-  let helpText: String
-  var isLoading: Bool = false
-  var disabled: Bool = false
-  var tint: Color? = nil
-  var restingOpacity: Double = 1.0
-  let action: () -> Void
-
-  @State private var isHovered = false
-
-  var body: some View {
-    let shape = Circle()
-    Button(action: action) {
-      Group {
-        if isLoading {
-          ProgressView().controlSize(.mini)
-        } else {
-          Image(systemName: icon)
-            .font(.system(size: 12.5))
-            .foregroundStyle(isHovered ? Theme.brightText : (tint ?? Theme.primaryText))
-        }
-      }
-      .frame(width: 28, height: 28)
-      .background(shape.fill(isHovered && !disabled ? Theme.pillHoverBg : Color.clear))
-      .contentShape(shape)
-      .animation(.easeOut(duration: 0.12), value: isHovered)
-    }
-    .buttonStyle(SnappyButtonStyle())
-    .disabled(disabled || isLoading)
-    .opacity(disabled && !isLoading ? 0.35 : restingOpacity)
-    .pointerCursor(!disabled && !isLoading)
-    .help(helpText)
-    .onHover { isHovered = $0 }
-  }
-}
-
-private struct LayoutSegmentButton: View {
-  let icon: String
-  let helpText: String
-  let active: Bool
-  let action: () -> Void
-
-  @State private var isHovered = false
-
-  var body: some View {
-    let shape = Capsule(style: .continuous)
-    Button(action: action) {
-      Image(systemName: icon)
-        .font(.system(size: 11.5, weight: active ? .semibold : .regular))
-        .foregroundStyle(active ? Theme.accent : (isHovered ? Theme.brightText : Theme.primaryText))
-        .frame(width: 26, height: 22)
-        .background(
-          shape.fill(active ? Theme.energyContainer : (isHovered ? Theme.pillHoverBg.opacity(0.6) : Color.clear))
-        )
-        .contentShape(shape)
-        .animation(.easeOut(duration: 0.12), value: active)
-    }
-    .buttonStyle(SnappyButtonStyle())
-    .pointerCursor()
-    .help(helpText)
-    .onHover { isHovered = $0 }
-  }
-}
-
-private struct PluginHistoryPanel: View {
-  @Environment(PlayerModel.self) private var model
-  let plugin: InstalledPlugin
-  let brand: PluginBrand
-
-  var body: some View {
-    let items = model.pluginManager.pluginHistory(for: plugin.id)
-
-    VStack(spacing: 0) {
-      HStack {
-        Text("\(brand.displayName)播放历史")
-          .font(.system(size: 16, weight: .semibold))
-          .foregroundStyle(Theme.primaryText)
-        Spacer()
-        if !items.isEmpty {
-          Button {
-            model.pluginManager.clearPluginHistory(for: plugin.id)
-          } label: {
-            Text("清空")
-              .font(.caption)
-              .foregroundStyle(Theme.secondaryText)
-              .padding(.horizontal, 9)
-              .padding(.vertical, 3.5)
-              .background(Capsule(style: .continuous).fill(Theme.surfaceHigh))
-              .contentShape(Capsule(style: .continuous))
-          }
-          .buttonStyle(SnappyButtonStyle())
-          .pointerCursor()
-        }
-        Button {
-          model.pluginManager.closeChannelPanel()
-        } label: {
-          Image(systemName: "xmark")
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(Theme.secondaryText)
-            .frame(width: 24, height: 24)
-            .background(Circle().fill(Theme.pillBg))
-            .contentShape(Circle())
-        }
-        .buttonStyle(SnappyButtonStyle())
-        .pointerCursor()
-        .help("关闭 (Esc)")
-      }
-      .padding(.horizontal, 14)
-      .padding(.vertical, 12)
-
-      Rectangle()
-        .fill(Theme.surfaceBorder)
-        .frame(height: 1)
-
-      if items.isEmpty {
-        VStack(spacing: 10) {
-          Image(systemName: "clock.arrow.circlepath")
-            .font(.system(size: 26, weight: .light))
-            .foregroundStyle(Theme.mutedIcon)
-          Text("暂无播放记录")
-            .font(.callout)
-            .foregroundStyle(Theme.secondaryText)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-      } else {
-        ScrollView {
-          LazyVStack(spacing: 6) {
-            ForEach(items) { item in
-              PluginHistoryRowView(item: item) {
-                model.playPluginHistoryItem(item, from: plugin)
-              } onRemove: {
-                model.pluginManager.removePluginHistoryItem(videoID: item.videoID, pluginID: plugin.id)
-              }
-            }
-          }
-          .padding(10)
-        }
-      }
-    }
-  }
-}
-
-private struct PluginHistoryRowView: View {
-  let item: PluginHistoryItem
-  let onPlay: () -> Void
-  let onRemove: () -> Void
-
-  @State private var isHovered = false
-
-  var body: some View {
-    let rowShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-    let thumbShape = RoundedRectangle(cornerRadius: 6, style: .continuous)
-
-    HStack(spacing: 10) {
-      Button(action: onPlay) {
-        HStack(spacing: 10) {
-          PluginImageView(url: item.parsedThumbnailURL)
-            .aspectRatio(16 / 9, contentMode: .fill)
-            .frame(width: 68, height: 38)
-            .clipShape(thumbShape)
-            .overlay(thumbShape.stroke(Theme.surfaceBorder, lineWidth: 1))
-
-          VStack(alignment: .leading, spacing: 3) {
-            Text(item.title)
-              .font(.caption.weight(.medium))
-              .foregroundStyle(Theme.primaryText)
-              .lineLimit(1)
-
-            Text(subtitleText)
-              .font(.caption2.monospacedDigit())
-              .foregroundStyle(Theme.secondaryText)
-              .lineLimit(1)
-
-            if item.progress > 0.01 && !item.isFinished {
-              GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                  Capsule().fill(Theme.sliderTrack)
-                  Capsule()
-                    .fill(Theme.energyBeamGradient)
-                    .frame(width: max(4, geo.size.width * item.progress))
-                }
-              }
-              .frame(height: 2.5)
-            }
-          }
-          .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .contentShape(Rectangle())
-      }
-      .buttonStyle(.plain)
-      .pointerCursor()
-
-      if isHovered {
-        Button(action: onRemove) {
-          Image(systemName: "xmark")
-            .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(Theme.secondaryText)
-            .frame(width: 22, height: 22)
-            .background(Circle().fill(Theme.pillHoverBg))
-            .contentShape(Circle())
-        }
-        .buttonStyle(SnappyButtonStyle())
-        .pointerCursor()
-        .help("移除此记录")
-      }
-    }
-    .padding(8)
-    .background(rowShape.fill(isHovered ? Theme.pillHoverBg : Theme.pillBg))
-    .onHover { isHovered = $0 }
-  }
-
-  private var subtitleText: String {
-    if item.isFinished { return "已看完" }
-    if item.duration > 0 {
-      return "\(TimeFormat.string(from: item.lastPosition)) / \(TimeFormat.string(from: item.duration))"
-    }
-    return "上次至 \(TimeFormat.string(from: item.lastPosition))"
-  }
-}
-
-private struct PluginSettingsPanel: View {
-  @Environment(PlayerModel.self) private var model
-  let plugin: InstalledPlugin
-  let brand: PluginBrand
-  let feed: PluginManager.FeedState
-
-  var body: some View {
-    VStack(spacing: 0) {
-      HStack {
-        Text("\(brand.displayName)设置")
-          .font(.system(size: 16, weight: .semibold))
-          .foregroundStyle(Theme.primaryText)
-        Spacer()
-        Button {
-          model.pluginManager.closeChannelPanel()
-        } label: {
-          Image(systemName: "xmark")
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(Theme.secondaryText)
-            .frame(width: 24, height: 24)
-            .background(Circle().fill(Theme.pillBg))
-            .contentShape(Circle())
-        }
-        .buttonStyle(SnappyButtonStyle())
-        .pointerCursor()
-        .help("关闭 (Esc)")
-      }
-      .padding(.horizontal, 14)
-      .padding(.vertical, 12)
-
-      Rectangle()
-        .fill(Theme.surfaceBorder)
-        .frame(height: 1)
-
-      ScrollView {
-        VStack(alignment: .leading, spacing: 14) {
-          if feed.settings.isEmpty && feed.settingsActions.isEmpty {
-            Text("当前插件暂无可配置项")
-              .font(.callout)
-              .foregroundStyle(Theme.secondaryText)
-              .frame(maxWidth: .infinity, alignment: .center)
-              .padding(.vertical, 36)
-          } else {
-            ForEach(feed.settings) { field in
-              settingFieldView(field)
-            }
-
-            if !feed.settingsActions.isEmpty {
-              Rectangle()
-                .fill(Theme.surfaceBorder)
-                .frame(height: 1)
-              VStack(spacing: 6) {
-                ForEach(feed.settingsActions) { action in
-                  let actionKey = "\(plugin.id)::channel::\(action.id)"
-                  let isRunning = model.pluginManager.runningActionKey == actionKey
-                  let isDisabled = model.pluginManager.runningActionKey != nil && !isRunning
-                  PluginSettingsActionRow(
-                    action: action,
-                    isRunning: isRunning,
-                    disabled: isDisabled
-                  ) {
-                    model.runPluginAction(action, plugin: plugin)
-                  }
-                }
-              }
-            }
-          }
-        }
-        .padding(14)
-      }
-    }
-  }
-
-  @ViewBuilder
-  private func settingFieldView(_ field: PluginSettingField) -> some View {
-    switch field.kind {
-    case "toggle":
-      let current = field.boolValue ?? false
-      HStack {
-        Text(field.title)
-          .font(.callout)
-          .foregroundStyle(Theme.primaryText)
-        Spacer()
-        HStack(spacing: 4) {
-          EnergyChoicePill(title: "关", selected: !current) {
-            if let actionID = field.actionID, current {
-              model.runPluginActionID(actionID, plugin: plugin, params: ["value": false], icon: "switch.2")
-            }
-          }
-          EnergyChoicePill(title: "开", selected: current) {
-            if let actionID = field.actionID, !current {
-              model.runPluginActionID(actionID, plugin: plugin, params: ["value": true], icon: "switch.2")
-            }
-          }
-        }
-      }
-    case "path":
-      VStack(alignment: .leading, spacing: 6) {
-        Text(field.title)
-          .font(.callout)
-          .foregroundStyle(Theme.primaryText)
-        Text(field.stringValue ?? "")
-          .font(.caption2)
-          .foregroundStyle(Theme.secondaryText)
-          .lineLimit(2)
-          .truncationMode(.middle)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(.horizontal, 10)
-          .padding(.vertical, 7)
-          .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.surfaceHigh))
-        HStack(spacing: 8) {
-          if let actionID = field.actionID {
-            EnergyActionButton(title: field.buttonTitle ?? "打开") {
-              model.runPluginActionID(actionID, plugin: plugin, icon: "folder")
-            }
-          }
-          if let secondaryID = field.secondaryActionID {
-            EnergyActionButton(title: field.secondaryButtonTitle ?? "更改") {
-              model.pickDirectoryAndRunPluginAction(actionID: secondaryID, plugin: plugin)
-            }
-          }
-          Spacer()
-        }
-      }
-    default:
-      HStack {
-        Text(field.title)
-          .font(.callout)
-          .foregroundStyle(Theme.secondaryText)
-        Spacer()
-        Text(field.stringValue ?? "")
-          .font(.caption.monospacedDigit())
-          .foregroundStyle(Theme.primaryText)
-      }
-    }
-  }
-}
-
-private struct PluginSettingsActionRow: View {
-  let action: PluginAction
-  let isRunning: Bool
-  let disabled: Bool
-  let onTrigger: () -> Void
-
-  @State private var isHovered = false
-
-  var body: some View {
-    let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-    Button(action: onTrigger) {
-      HStack(spacing: 8) {
-        if isRunning {
-          ProgressView().controlSize(.mini)
-        } else if let icon = action.icon, !icon.isEmpty {
-          Image(systemName: icon)
-            .font(.system(size: 12))
-            .foregroundStyle(action.destructive == true ? Theme.destructiveTint : Theme.secondaryText)
-            .frame(width: 16)
-        }
-        Text(action.title)
-          .font(.caption.weight(.medium))
-          .foregroundStyle(action.destructive == true ? Theme.destructiveTint : Theme.primaryText)
-        Spacer()
-      }
-      .padding(.horizontal, 12)
-      .padding(.vertical, 8.5)
-      .background(shape.fill(isHovered && !disabled ? Theme.surfaceHover : Theme.surface))
-      .overlay(shape.stroke(Theme.surfaceBorder, lineWidth: 1))
-      .contentShape(shape)
-      .animation(.easeOut(duration: 0.12), value: isHovered)
-    }
-    .buttonStyle(SnappyButtonStyle())
-    .disabled(disabled || isRunning)
-    .opacity(disabled && !isRunning ? 0.45 : 1.0)
-    .pointerCursor(!disabled && !isRunning)
-    .onHover { isHovered = $0 }
-  }
-}
-
-private struct PluginActionConfirmModal: View {
-  let pending: PendingPluginActionConfirmation
-  let onConfirm: ([String: Any]?) -> Void
-  let onCancel: () -> Void
-
-  @State private var checkboxValue: Bool
-
-  init(
-    pending: PendingPluginActionConfirmation,
-    onConfirm: @escaping ([String: Any]?) -> Void,
-    onCancel: @escaping () -> Void
-  ) {
-    self.pending = pending
-    self.onConfirm = onConfirm
-    self.onCancel = onCancel
-    self._checkboxValue = State(initialValue: pending.confirmation.checkboxDefault ?? false)
-  }
-
-  var body: some View {
-    let conf = pending.confirmation
-    let cardShape = RoundedRectangle(cornerRadius: 24, style: .continuous)
-    let isCheckboxDisabled = conf.checkboxDisabled == true
-
-    ZStack {
-      Theme.modalScrim
-        .ignoresSafeArea()
-        .onTapGesture {
-          onCancel()
-        }
-
-      VStack(alignment: .leading, spacing: 14) {
-        Text(conf.title)
-          .font(.headline)
-          .foregroundStyle(Theme.primaryText)
-
-        if let message = conf.message?.trimmingCharacters(in: .whitespacesAndNewlines), !message.isEmpty {
-          Text(message)
-            .font(.callout)
-            .foregroundStyle(Theme.secondaryText)
-            .lineLimit(2)
-            .truncationMode(.tail)
-        }
-
-        if let checkboxTitle = conf.checkboxTitle, !checkboxTitle.isEmpty {
-          Button {
-            guard !isCheckboxDisabled else { return }
-            checkboxValue.toggle()
-          } label: {
-            HStack(spacing: 8) {
-              Image(systemName: checkboxValue && !isCheckboxDisabled ? "checkmark.square.fill" : "square")
-                .font(.system(size: 14))
-                .foregroundStyle(
-                  isCheckboxDisabled
-                    ? Theme.mutedIcon
-                    : (checkboxValue ? Theme.accent : Theme.secondaryText)
-                )
-              Text(isCheckboxDisabled ? "\(checkboxTitle)（未下载）" : checkboxTitle)
-                .font(.callout)
-                .foregroundStyle(isCheckboxDisabled ? Theme.mutedIcon : Theme.primaryText)
-              Spacer()
-            }
-            .contentShape(Rectangle())
-          }
-          .buttonStyle(.plain)
-          .disabled(isCheckboxDisabled)
-          .pointerCursor(!isCheckboxDisabled)
-          .padding(.top, 2)
-        }
-
-        HStack(spacing: 8) {
-          Spacer()
-          EnergyActionButton(title: "取消", action: onCancel)
-
-          EnergyPrimaryButton(title: conf.confirmTitle ?? "确认") {
-            var params: [String: Any]? = nil
-            if let key = conf.checkboxParamKey, !key.isEmpty {
-              params = [key: !isCheckboxDisabled && checkboxValue]
-            }
-            onConfirm(params)
-          }
-        }
-        .padding(.top, 4)
-      }
-      .padding(20)
-      .frame(width: 396)
-      .energySurface(cardShape, style: .panel)
-      .clipShape(cardShape)
-      .overlay(
-        cardShape.stroke(Theme.surfaceBorderStrong, lineWidth: 1)
-      )
-      .shadow(color: Theme.shadowColor, radius: 14, x: 0, y: 5)
-    }
-  }
-}
-
-private struct CategoryTabPill: View {
-  let title: String
-  let selected: Bool
-  let action: () -> Void
-
-  @State private var isHovered = false
-
-  var body: some View {
-    Button(action: action) {
-      Text(title)
-        .font(.caption.weight(selected ? .semibold : .medium))
-        .foregroundStyle(selected ? Theme.accent : (isHovered ? Theme.primaryText : Theme.secondaryText))
-        .padding(.horizontal, 12)
-        .padding(.vertical, 5)
-        .background(
-          Capsule(style: .continuous)
-            .fill(selected ? Theme.energyContainer : (isHovered ? Theme.pillHoverBg : Theme.pillBg))
-        )
-        .overlay(
-          Capsule(style: .continuous)
-            .stroke(selected ? Theme.energyContainerBorder : Theme.surfaceBorder, lineWidth: 1)
-        )
-        .contentShape(Capsule(style: .continuous))
-    }
-    .buttonStyle(SnappyButtonStyle())
-    .pointerCursor()
-    .onHover { isHovered = $0 }
-  }
-}
-
-private struct HeaderPillButton: View {
-  let icon: String?
-  let title: String
-  var isLoading: Bool = false
-  var disabled: Bool = false
-  let action: () -> Void
-
-  @State private var isHovered = false
-
-  var body: some View {
-    Button(action: action) {
-      HStack(spacing: 6) {
-        if isLoading {
-          ProgressView().controlSize(.mini)
-        } else if let icon, !icon.isEmpty {
-          Image(systemName: icon).font(.system(size: 11.5))
-        }
-        Text(title).font(.caption.weight(.medium))
-      }
-      .foregroundStyle(Theme.primaryText)
-      .padding(.horizontal, 11)
-      .padding(.vertical, 6)
-      .background(Capsule(style: .continuous).fill(isHovered ? Theme.pillHoverBg : Theme.pillBg))
-      .overlay(Capsule(style: .continuous).stroke(Theme.surfaceBorder, lineWidth: 1))
-      .contentShape(Capsule(style: .continuous))
-    }
-    .buttonStyle(SnappyButtonStyle())
-    .disabled(disabled || isLoading)
-    .opacity(disabled && !isLoading ? 0.45 : 1.0)
-    .pointerCursor(!disabled && !isLoading)
-    .onHover { isHovered = $0 }
-  }
-}
-
-private struct StageFloatingPillButton: View {
-  let icon: String?
-  let title: String
-  var isLoading: Bool = false
-  var disabled: Bool = false
-  let action: () -> Void
-
-  @State private var isHovered = false
-
-  var body: some View {
-    let capsule = Capsule(style: .continuous)
-    Button(action: action) {
-      HStack(spacing: 5) {
-        if isLoading {
-          ProgressView().controlSize(.mini)
-        } else if let icon, !icon.isEmpty {
-          Image(systemName: icon)
-            .font(.system(size: 11, weight: .semibold))
-        }
-        Text(title)
-          .font(.system(size: 12, weight: .medium))
-      }
-      .foregroundStyle(isHovered ? Theme.brightText : Theme.primaryText)
-      .padding(.horizontal, 11)
-      .padding(.vertical, 5)
-      .energySurface(capsule, style: .floating)
-      .background(capsule.fill(isHovered && !disabled ? Theme.pillHoverBg : Color.clear))
-      .overlay(
-        capsule.stroke(isHovered && !disabled ? Theme.surfaceBorderStrong : Theme.surfaceBorder, lineWidth: 1)
-      )
-      .contentShape(capsule)
-      .animation(.easeOut(duration: 0.12), value: isHovered)
-    }
-    .buttonStyle(SnappyButtonStyle())
-    .disabled(disabled || isLoading)
-    .opacity(disabled && !isLoading ? 0.45 : 1.0)
-    .pointerCursor(!disabled && !isLoading)
-    .onHover { isHovered = $0 }
-  }
-}
-
-private struct StageFloatingSegmentPill: View {
-  let title: String
-  let selected: Bool
-  let action: () -> Void
-
-  @State private var isHovered = false
-
-  var body: some View {
-    let capsule = Capsule(style: .continuous)
-    Button(action: action) {
-      Text(title)
-        .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
-        .foregroundStyle(selected ? Theme.accent : (isHovered ? Theme.primaryText : Theme.secondaryText))
-        .padding(.horizontal, 10)
-        .padding(.vertical, 3.5)
-        .background(
-          capsule.fill(selected ? Theme.energyContainer : (isHovered ? Theme.pillHoverBg : Color.clear))
-        )
-        .overlay(
-          capsule.stroke(selected ? Theme.energyContainerBorder : Color.clear, lineWidth: 1)
-        )
-        .contentShape(capsule)
-        .animation(.easeOut(duration: 0.12), value: selected)
-    }
-    .buttonStyle(SnappyButtonStyle())
-    .pointerCursor()
-    .onHover { isHovered = $0 }
-  }
-}
-
-private struct StageStatusLightButton: View {
-  let isActive: Bool
-  var isLoading: Bool = false
-  var disabled: Bool = false
-  let helpText: String
-  let action: () -> Void
-
-  @State private var isHovered = false
-
-  var body: some View {
-    let dotColor = isActive ? Theme.energyMint : Theme.statusInactive
-    Button(action: action) {
-      Group {
-        if isLoading {
-          ProgressView().controlSize(.mini)
-        } else {
-          ZStack {
-            if isActive {
-              Circle()
-                .fill(dotColor.opacity(0.26))
-                .frame(width: 16, height: 16)
-            }
-            Circle()
-              .fill(dotColor)
-              .frame(width: 9, height: 9)
-              .shadow(color: dotColor.opacity(isActive ? 0.80 : 0.45), radius: isHovered ? 6 : (isActive ? 5 : 3))
-          }
-        }
-      }
-      .frame(width: 28, height: 28)
-      .energySurface(Circle(), style: .floating)
-      .background(Circle().fill(isHovered && !disabled ? Theme.pillHoverBg : Color.clear))
-      .overlay(
-        Circle()
-          .stroke(isHovered && !disabled ? Theme.surfaceBorderStrong : Theme.surfaceBorder, lineWidth: 1)
-      )
-      .contentShape(Circle())
-      .animation(.easeOut(duration: 0.14), value: isHovered)
-      .animation(.easeInOut(duration: 0.2), value: isActive)
-    }
-    .buttonStyle(SnappyButtonStyle())
-    .disabled(disabled || isLoading)
-    .pointerCursor(!disabled && !isLoading)
-    .help(helpText)
-    .onHover { isHovered = $0 }
-  }
-}
-
-private struct StageUtilityIconButton: View {
-  let icon: String
-  let helpText: String
-  var active: Bool = false
-  var isLoading: Bool = false
-  var disabled: Bool = false
-  let action: () -> Void
-
-  @State private var isHovered = false
-
-  var body: some View {
-    let shape = Circle()
-    Button(action: action) {
-      Group {
-        if isLoading {
-          ProgressView().controlSize(.mini)
-        } else {
-          Image(systemName: icon)
-            .font(.system(size: 12.5, weight: active ? .semibold : .regular))
-            .foregroundStyle(active ? Theme.accent : (isHovered ? Theme.brightText : Theme.primaryText))
-        }
-      }
-      .frame(width: 28, height: 24)
-      .background(
-        shape.fill(active ? Theme.energyContainer : (isHovered && !disabled ? Theme.pillHoverBg : Color.clear))
-      )
-      .overlay(
-        shape.stroke(active ? Theme.energyContainerBorder : Color.clear, lineWidth: 1)
-      )
-      .contentShape(shape)
-      .animation(.easeOut(duration: 0.12), value: isHovered)
-    }
-    .buttonStyle(SnappyButtonStyle())
-    .disabled(disabled || isLoading)
-    .opacity(disabled && !isLoading ? 0.42 : 1.0)
-    .pointerCursor(!disabled && !isLoading)
-    .help(helpText)
-    .onHover { isHovered = $0 }
-  }
-}
-
-private struct HeaderIconButton: View {
-  let icon: String
-  let helpText: String
-  var active: Bool = false
-  var disabled: Bool = false
-  let action: () -> Void
-
-  @State private var isHovered = false
-
-  var body: some View {
-    let shape = Circle()
-    Button(action: action) {
-      Image(systemName: icon)
-        .font(.system(size: 13, weight: active ? .semibold : .regular))
-        .foregroundStyle(active ? Theme.accent : (isHovered ? Theme.brightText : Theme.primaryText))
-        .frame(width: 28, height: 28)
-        .background(
-          shape
-            .fill(active ? Theme.energyContainer : (isHovered ? Theme.pillHoverBg : Theme.pillBg))
-        )
-        .overlay(
-          shape
-            .stroke(active ? Theme.energyContainerBorder : Theme.surfaceBorder, lineWidth: 1)
-        )
-        .contentShape(shape)
-    }
-    .buttonStyle(SnappyButtonStyle())
-    .disabled(disabled)
-    .opacity(disabled ? 0.45 : 1.0)
-    .pointerCursor(!disabled)
-    .help(helpText)
-    .onHover { isHovered = $0 }
   }
 }

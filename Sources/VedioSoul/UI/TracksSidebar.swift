@@ -2,6 +2,8 @@ import SwiftUI
 
 struct TracksTabView: View {
   @Environment(PlayerModel.self) private var model
+  @State private var groqKeyDraft: String = ""
+  @State private var deepgramKeyDraft: String = ""
 
   var body: some View {
     ScrollView {
@@ -10,11 +12,27 @@ struct TracksTabView: View {
         sectionDivider
         subtitleSection
         sectionDivider
+        aiSubtitleSection
+        sectionDivider
         subtitleDelaySection
         sectionDivider
         subtitleStyleSection
       }
       .padding(14)
+    }
+    .onAppear {
+      groqKeyDraft = model.groqAPIKey
+      deepgramKeyDraft = model.deepgramAPIKey
+    }
+    .onChange(of: model.groqAPIKey) { _, newVal in
+      if groqKeyDraft != newVal {
+        groqKeyDraft = newVal
+      }
+    }
+    .onChange(of: model.deepgramAPIKey) { _, newVal in
+      if deepgramKeyDraft != newVal {
+        deepgramKeyDraft = newVal
+      }
     }
   }
 
@@ -139,21 +157,6 @@ struct TracksTabView: View {
         }
       }
 
-      HStack {
-        Text("双语显示")
-          .font(.caption)
-          .foregroundStyle(Theme.secondaryText)
-        Spacer()
-        HStack(spacing: 4) {
-          EnergyChoicePill(title: "关", selected: !model.bilingualSubtitlesEnabled) {
-            model.bilingualSubtitlesEnabled = false
-          }
-          EnergyChoicePill(title: "开", selected: model.bilingualSubtitlesEnabled) {
-            model.bilingualSubtitlesEnabled = true
-          }
-        }
-      }
-
       if !model.hasMedia {
         emptyHint("打开视频后可管理字幕")
       } else {
@@ -176,42 +179,146 @@ struct TracksTabView: View {
             }
           }
         }
+      }
+    }
+  }
 
-        if model.bilingualSubtitlesEnabled {
-          sectionDivider
-            .padding(.vertical, 4)
+  // MARK: - AI Subtitles
 
-          HStack {
-            Text("副字幕轨")
-              .font(.caption.weight(.semibold))
-              .foregroundStyle(Theme.primaryText)
-            Spacer()
+  private var aiSubtitleSection: some View {
+    let hasSavedKey = !model.groqAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    let inputShape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+
+    return VStack(alignment: .leading, spacing: 8) {
+      HStack(spacing: 6) {
+        Text("AI 字幕 (Groq)")
+          .font(.subheadline.weight(.semibold))
+          .foregroundStyle(Theme.primaryText)
+
+        Text(hasSavedKey ? "已配置" : "未配置")
+          .font(.caption2.weight(.medium))
+          .foregroundStyle(hasSavedKey ? Theme.accent : Theme.mutedIcon)
+          .padding(.horizontal, 7)
+          .padding(.vertical, 2)
+          .background(
+            Capsule(style: .continuous)
+              .fill(hasSavedKey ? Theme.energyContainer : Theme.pillBg)
+          )
+
+        Spacer()
+
+        Button("获取免费 Key") {
+          if let url = URL(string: "https://console.groq.com/keys") {
+            NSWorkspace.shared.open(url)
+          }
+        }
+        .font(.caption)
+        .foregroundStyle(Theme.accent)
+        .buttonStyle(.plain)
+        .pointerCursor()
+      }
+
+      HStack(spacing: 6) {
+        SecureField("粘贴 Groq API Key (gsk_…)", text: $groqKeyDraft)
+          .textFieldStyle(.plain)
+          .font(.caption)
+          .foregroundStyle(Theme.primaryText)
+          .onSubmit {
+            let trimmed = groqKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+            model.groqAPIKey = trimmed
+            groqKeyDraft = trimmed
+            model.showOSD(icon: "key", text: trimmed.isEmpty ? "已清空 Key" : "已保存 Groq API Key")
+          }
+          .padding(.horizontal, 9)
+          .padding(.vertical, 7)
+          .background(
+            inputShape
+              .fill(Theme.surfaceHigh)
+              .overlay(inputShape.stroke(Theme.surfaceBorder, lineWidth: 1))
+          )
+
+        EnergyActionButton(title: "保存") {
+          let trimmed = groqKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+          model.groqAPIKey = trimmed
+          groqKeyDraft = trimmed
+          model.showOSD(icon: "key", text: trimmed.isEmpty ? "已清空 Key" : "已保存 Groq API Key")
+        }
+
+        if hasSavedKey {
+          EnergyActionButton(title: "清除") {
+            groqKeyDraft = ""
+            model.groqAPIKey = ""
+            model.showOSD(icon: "key", text: "已清除 Groq API Key")
+          }
+        }
+      }
+
+      let hasSavedDeepgramKey = model.hasDeepgramAPIKey
+      VStack(alignment: .leading, spacing: 8) {
+        HStack(spacing: 6) {
+          Text("多说话人分离 (Deepgram)")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Theme.primaryText)
+
+          Text(hasSavedDeepgramKey ? "已配置" : "未配置")
+            .font(.caption2.weight(.medium))
+            .foregroundStyle(hasSavedDeepgramKey ? Theme.accent : Theme.mutedIcon)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(
+              Capsule(style: .continuous)
+                .fill(hasSavedDeepgramKey ? Theme.energyContainer : Theme.pillBg)
+            )
+
+          Spacer()
+
+          Button("获取免费 Key") {
+            if let url = URL(string: "https://console.deepgram.com/") {
+              NSWorkspace.shared.open(url)
+            }
+          }
+          .font(.caption)
+          .foregroundStyle(Theme.accent)
+          .buttonStyle(.plain)
+          .pointerCursor()
+        }
+
+        HStack(spacing: 6) {
+          SecureField("粘贴 Deepgram API Key", text: $deepgramKeyDraft)
+            .textFieldStyle(.plain)
+            .font(.caption)
+            .foregroundStyle(Theme.primaryText)
+            .onSubmit {
+              let trimmed = deepgramKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+              model.deepgramAPIKey = trimmed
+              deepgramKeyDraft = trimmed
+              model.showOSD(icon: "person.2.wave.2", text: trimmed.isEmpty ? "已清空 Key" : "已保存 Deepgram API Key")
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 7)
+            .background(
+              inputShape
+                .fill(Theme.surfaceHigh)
+                .overlay(inputShape.stroke(Theme.surfaceBorder, lineWidth: 1))
+            )
+
+          EnergyActionButton(title: "保存") {
+            let trimmed = deepgramKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+            model.deepgramAPIKey = trimmed
+            deepgramKeyDraft = trimmed
+            model.showOSD(icon: "person.2.wave.2", text: trimmed.isEmpty ? "已清空 Key" : "已保存 Deepgram API Key")
           }
 
-          VStack(spacing: 4) {
-            trackRow(
-              title: "关闭副字幕",
-              badge: nil,
-              isSelected: model.selectedSecondarySubtitleTrackId == nil
-            ) {
-              model.selectSecondarySubtitleTrack(nil)
-            }
-
-            ForEach(model.subtitleTracks) { track in
-              let isPrimary = track.id == model.selectedSubtitleTrackId
-              trackRow(
-                title: track.displayTitle,
-                badge: isPrimary ? "主字幕" : (track.isExternal ? "外挂" : nil),
-                isSelected: model.selectedSecondarySubtitleTrackId == track.id
-              ) {
-                model.selectSecondarySubtitleTrack(track.id)
-              }
-              .opacity(isPrimary ? 0.55 : 1.0)
-              .disabled(isPrimary)
+          if hasSavedDeepgramKey {
+            EnergyActionButton(title: "清除") {
+              deepgramKeyDraft = ""
+              model.deepgramAPIKey = ""
+              model.showOSD(icon: "person.2.wave.2", text: "已清除 Deepgram API Key")
             }
           }
         }
       }
+      .padding(.top, 6)
     }
   }
 

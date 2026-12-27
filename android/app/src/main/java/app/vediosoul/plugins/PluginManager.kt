@@ -28,14 +28,13 @@ class PluginManager(private val context: Context) {
     private val historyCache = mutableStateMapOf<String, List<PluginHistoryItem>>()
     private var disabledIds: MutableSet<String> =
         prefs.getStringSet("disabled", emptySet())?.toMutableSet() ?: mutableSetOf()
-    private val layoutPrefs: MutableMap<String, String> =
-        prefs.getStringSet("layouts", emptySet())
-            ?.mapNotNull { raw ->
-                val idx = raw.indexOf('=')
-                if (idx > 0) raw.substring(0, idx) to raw.substring(idx + 1) else null
-            }?.toMap()?.toMutableMap() ?: mutableMapOf()
-
     init {
+        val layoutPrefs: Map<String, String> =
+            prefs.getStringSet("layouts", emptySet())
+                ?.mapNotNull { raw ->
+                    val idx = raw.indexOf('=')
+                    if (idx > 0) raw.substring(0, idx) to raw.substring(idx + 1) else null
+                }?.toMap() ?: emptyMap()
         layoutPrefs.forEach { (id, value) ->
             if (value == "list") layoutOverrides[id] = PluginFeedLayout.List
             else if (value == "grid") layoutOverrides[id] = PluginFeedLayout.Grid
@@ -43,11 +42,8 @@ class PluginManager(private val context: Context) {
         reload()
     }
 
-    val enabledPlugins: List<InstalledPlugin>
+    private val enabledPlugins: List<InstalledPlugin>
         get() = plugins.filter { it.isEnabled }
-
-    val enabledChannelPlugins: List<InstalledPlugin>
-        get() = enabledPlugins.filter { it.manifest.capabilities.contains(PluginCapability.Channel) }
 
     val enabledUrlOpeners: List<InstalledPlugin>
         get() = enabledPlugins.filter { it.manifest.capabilities.contains(PluginCapability.UrlOpener) }
@@ -75,7 +71,6 @@ class PluginManager(private val context: Context) {
                     InstalledPlugin(
                         manifest = manifest,
                         dir = folder,
-                        executable = executable,
                         isEnabled = manifest.id !in disabledIds,
                     )
                 )
@@ -254,7 +249,6 @@ class PluginManager(private val context: Context) {
         return InstalledPlugin(
             manifest = manifest,
             dir = dest,
-            executable = File(dest, manifest.executable),
             isEnabled = true,
         )
     }
@@ -396,8 +390,8 @@ class PluginManager(private val context: Context) {
 
     private fun saveHistory(pluginId: String, items: List<PluginHistoryItem>) {
         historyCache[pluginId] = items
-        val dir = PluginPaths.dataDir(context, pluginId)
-        val file = File(dir, "playback_history.json")
+        val file = PluginPaths.historyFile(context, pluginId)
+        val dir = file.parentFile
         val arr = JSONArray()
         for (item in items) {
             arr.put(JSONObject().apply {
@@ -435,7 +429,8 @@ class PluginManager(private val context: Context) {
             ?: canonicalURL.takeIf { it.isNotBlank() }
             ?: return
         val url = video?.canonicalURL?.takeIf { it.isNotBlank() } ?: canonicalURL
-        val existing = pluginHistory(pluginId).firstOrNull { it.videoID == videoID }
+        val current = pluginHistory(pluginId)
+        val existing = current.firstOrNull { it.videoID == videoID }
         val updated = PluginHistoryItem(
             videoID = videoID,
             canonicalURL = url,
@@ -446,7 +441,7 @@ class PluginManager(private val context: Context) {
             duration = if (durationSec > 0) durationSec else (existing?.duration ?: 0.0),
             lastPlayedAt = System.currentTimeMillis(),
         )
-        val list = pluginHistory(pluginId).filterNot { it.videoID == videoID }.toMutableList()
+        val list = current.filterNot { it.videoID == videoID }.toMutableList()
         list.add(0, updated)
         saveHistory(pluginId, list.take(200).sortedByDescending { it.lastPlayedAt })
     }

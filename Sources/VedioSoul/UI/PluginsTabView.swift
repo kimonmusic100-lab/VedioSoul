@@ -74,18 +74,13 @@ struct PluginsTabView: View {
   }
 
   private func importPluginPanel() {
-    let panel = NSOpenPanel()
-    panel.allowsMultipleSelection = false
-    panel.canChooseDirectories = true
-    panel.canChooseFiles = true
-    panel.allowedContentTypes = [.zip]
-    panel.message = "选择插件 .zip 压缩包或插件文件夹"
-    guard panel.runModal() == .OK, let sourceURL = panel.url else { return }
-    do {
-      let installed = try model.pluginManager.importPlugin(from: sourceURL)
+    switch model.presentImportPluginPanel() {
+    case .success(let installed):
       feedbackMessage = "已导入：\(installed.manifest.name)"
-    } catch {
+    case .failure(let error):
       feedbackMessage = error.localizedDescription
+    case .none:
+      break
     }
   }
 }

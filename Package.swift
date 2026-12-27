@@ -35,7 +35,9 @@ let package = Package(
         .linkedFramework("QuartzCore"),
         .linkedFramework("AppKit"),
         .linkedFramework("IOKit"),
-        .linkedFramework("MediaPlayer")
+        .linkedFramework("MediaPlayer"),
+        .linkedFramework("AVFoundation"),
+        .linkedFramework("WebKit")
       ]
     )
   ]

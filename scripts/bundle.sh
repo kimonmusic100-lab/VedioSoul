@@ -36,7 +36,7 @@ fi
 
 BUILD_ARGS=(-c "${CFG}")
 if [[ "${CFG}" == "release" ]]; then
-  BUILD_ARGS+=(-Xswiftc -Osize -Xswiftc -whole-module-optimization -Xcc -Os)
+  BUILD_ARGS+=(-Xswiftc -Osize -Xswiftc -whole-module-optimization -Xcc -Os -Xlinker -dead_strip)
 fi
 
 swift build "${BUILD_ARGS[@]}"

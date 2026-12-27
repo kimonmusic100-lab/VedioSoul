@@ -19,6 +19,7 @@ struct TrackItem: Identifiable, Equatable {
   let channelCount: Int?
   let sampleRate: Int?
   let mainSelection: Int?
+  let isAlbumArt: Bool
 
   var readableLanguage: String? {
     guard let lang, !lang.isEmpty, lang != "und" else { return nil }
@@ -91,5 +92,6 @@ struct TrackItem: Identifiable, Equatable {
     self.channelCount = fields["demux-channel-count"]?.intValue
     self.sampleRate = fields["demux-samplerate"]?.intValue
     self.mainSelection = fields["main-selection"]?.intValue
+    self.isAlbumArt = (fields["albumart"]?.boolValue ?? false) || (fields["image"]?.boolValue ?? false)
   }
 }

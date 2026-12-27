@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import UniformTypeIdentifiers
 
 extension PlayerModel {
   // MARK: - Playlist
@@ -32,6 +33,11 @@ extension PlayerModel {
 
   func playNext() {
     guard canPlayNext else { return }
+    if let queue = activePluginPlaybackQueue {
+      let nextIndex = queue.currentIndex + 1 < queue.videos.count ? queue.currentIndex + 1 : 0
+      playPluginVideo(queue.videos[nextIndex], from: queue.plugin)
+      return
+    }
     persistWatchLaterIfNeeded()
     recordCurrentFileInHistory(forceSave: true)
     mpv.command(["playlist-next", "weak"])
@@ -40,6 +46,11 @@ extension PlayerModel {
 
   func playPrevious() {
     guard canPlayPrevious else { return }
+    if let queue = activePluginPlaybackQueue {
+      let prevIndex = queue.currentIndex > 0 ? queue.currentIndex - 1 : queue.videos.count - 1
+      playPluginVideo(queue.videos[prevIndex], from: queue.plugin)
+      return
+    }
     persistWatchLaterIfNeeded()
     recordCurrentFileInHistory(forceSave: true)
     mpv.command(["playlist-prev", "weak"])
@@ -241,6 +252,24 @@ extension PlayerModel {
     originPluginID: String? = nil,
     originVideo: PluginVideoItem? = nil
   ) {
+    let titleText = (target.title?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+      ? target.title
+      : fallbackTitle
+
+    if let rawWeb = target.webURL?.trimmingCharacters(in: .whitespacesAndNewlines),
+       !rawWeb.isEmpty,
+       let webURL = URL(string: rawWeb),
+       let scheme = webURL.scheme?.lowercased(),
+       scheme == "http" || scheme == "https" {
+      openWebStage(
+        url: webURL,
+        title: titleText,
+        originPluginID: originPluginID,
+        allowedHosts: target.webAllowedHosts
+      )
+      return
+    }
+
     let url: URL?
     if let localPath = target.localPath?.trimmingCharacters(in: .whitespacesAndNewlines),
        !localPath.isEmpty {
@@ -260,18 +289,192 @@ extension PlayerModel {
       showOSD(icon: "exclamationmark.triangle", text: "插件未返回有效的播放地址")
       return
     }
-    let titleText = (target.title?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
-      ? target.title
-      : fallbackTitle
-    open(
-      [url],
-      preferredTitle: titleText,
-      originPluginID: originPluginID,
-      originVideo: originVideo,
-      referrer: target.referrer,
-      userAgent: target.userAgent,
-      proxy: target.proxy
+    let artworkURL = target.artworkURL
+      .flatMap { URL(string: $0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+      ?? originVideo?.parsedHeroImageURL
+    let showNotes = (target.showNotes?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+      ? target.showNotes
+      : originVideo?.summary
+    let transcriptURL = target.transcriptURL
+      .flatMap { URL(string: $0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+
+    let openResolved: (URL) -> Void = { [weak self] resolvedURL in
+      self?.open(
+        [resolvedURL],
+        preferredTitle: titleText,
+        originPluginID: originPluginID,
+        originVideo: originVideo,
+        referrer: target.referrer,
+        userAgent: target.userAgent,
+        proxy: target.proxy,
+        mediaType: target.mediaType,
+        artworkURL: artworkURL,
+        showNotes: showNotes,
+        transcriptURL: transcriptURL,
+        presenter: originVideo?.presenter,
+        publishedDate: originVideo?.resolvedPublishedAt,
+        transcriptSession: target.transcriptSession,
+        transcriptMode: target.transcriptMode
+      )
+    }
+
+    if HLSStreamResolver.isHLSURL(url), !url.isFileURL {
+      openTicket += 1
+      let expectedTicket = openTicket
+      activePanel = .none
+      let resolvedTitle = titleText ?? (url.host ?? url.absoluteString)
+      self.title = resolvedTitle
+      hasMedia = true
+      isLoadingMedia = true
+      isPaused = false
+      playbackOriginPluginID = originPluginID
+      playbackOriginVideo = originVideo
+      activeWebHandoffMainStreamURL = url.absoluteString
+      activeWebHandoffPageURL = originVideo?.canonicalURL ?? target.referrer
+      activeWebHandoffPosterURL = artworkURL?.absoluteString
+      Task { @MainActor [weak self] in
+        let resolved = await HLSStreamResolver.resolveStream(
+          url: url,
+          referrer: target.referrer,
+          userAgent: target.userAgent
+        )
+        guard !Task.isCancelled, let self, self.openTicket == expectedTicket else { return }
+        self.activeWebHandoffAudioURL = resolved.audioRenditionURL?.absoluteString
+        openResolved(resolved.playbackURL)
+        if !resolved.subtitleTracks.isEmpty {
+          let newTicket = self.openTicket
+          let expectedPath = LocalMediaProxyServer.shared.originalURL(for: resolved.playbackURL.absoluteString)
+            ?? url.absoluteString
+          self.loadHLSSubtitleTracksAsync(
+            resolved.subtitleTracks,
+            referrer: target.referrer,
+            userAgent: target.userAgent,
+            expectedPath: expectedPath,
+            ticket: newTicket
+          )
+        }
+      }
+      return
+    }
+
+    openResolved(url)
+  }
+
+  struct ActivePluginFavoriteState {
+    let plugin: InstalledPlugin
+    let video: PluginVideoItem
+    let action: PluginAction
+    let isFavorited: Bool
+    let isRunning: Bool
+  }
+
+  var activePluginFavoriteState: ActivePluginFavoriteState? {
+    guard let originID = playbackOriginPluginID,
+          let originPlugin = pluginManager.plugin(for: originID),
+          let originVideo = playbackOriginVideo else {
+      return nil
+    }
+    let live = pluginManager.liveVideo(id: originVideo.id, pluginID: originID) ?? originVideo
+    guard let starAction = pluginManager.effectiveItemActions(for: live, plugin: originPlugin)
+      .first(where: { $0.icon == "star" || $0.icon == "star.fill" }) else {
+      return nil
+    }
+    let isFavorited = starAction.icon == "star.fill"
+    let isRunning = pluginManager.runningActionKey == "\(originID)::\(live.id)::\(starAction.id)"
+    return ActivePluginFavoriteState(
+      plugin: originPlugin,
+      video: live,
+      action: starAction,
+      isFavorited: isFavorited,
+      isRunning: isRunning
     )
+  }
+
+  var canFavoriteCurrentVideo: Bool {
+    if activePluginFavoriteState != nil { return true }
+    guard hasMedia, !isAudioOnlyMode,
+          let originID = playbackOriginPluginID,
+          let plugin = pluginManager.plugin(for: originID) else {
+      return false
+    }
+    return plugin.manifest.webFavoriteActionID?.isEmpty == false
+  }
+
+  var isCurrentVideoFavorited: Bool {
+    if let fav = activePluginFavoriteState {
+      return fav.isFavorited
+    }
+    return activeWebHandoffIsFavorited
+  }
+
+  var isCurrentVideoFavoriteRunning: Bool {
+    if let fav = activePluginFavoriteState {
+      return fav.isRunning
+    }
+    return isWebFavoriteRunning
+  }
+
+  func toggleCurrentVideoFavorite() {
+    if let fav = activePluginFavoriteState {
+      runPluginAction(fav.action, plugin: fav.plugin, video: fav.video)
+      return
+    }
+    guard !isWebFavoriteRunning,
+          let originID = playbackOriginPluginID,
+          let plugin = pluginManager.plugin(for: originID),
+          let actionID = plugin.manifest.webFavoriteActionID,
+          !actionID.isEmpty else {
+      return
+    }
+    let rawStream = activeWebHandoffMainStreamURL
+      ?? currentFilePath.flatMap { LocalMediaProxyServer.shared.originalURL(for: $0) ?? $0 }
+      ?? ""
+    let pageURL = activeWebHandoffPageURL ?? rawStream
+    guard !pageURL.isEmpty || !rawStream.isEmpty else { return }
+
+    var params: [String: Any] = [
+      "url": pageURL,
+      "streamURL": rawStream,
+      "title": title,
+      "duration": Int(duration.rounded()),
+    ]
+    if let poster = activeWebHandoffPosterURL, !poster.isEmpty {
+      params["thumbnailURL"] = poster
+    }
+
+    isWebFavoriteRunning = true
+    Task { @MainActor [weak self] in
+      defer { self?.isWebFavoriteRunning = false }
+      guard let self else { return }
+      do {
+        let result = try await self.pluginManager.runAction(
+          actionID: actionID,
+          plugin: plugin,
+          video: nil,
+          params: params
+        )
+        if let favorited = result.isFavorited {
+          self.activeWebHandoffIsFavorited = favorited
+        } else {
+          self.activeWebHandoffIsFavorited.toggle()
+        }
+        let icon = self.activeWebHandoffIsFavorited ? "star.fill" : "star"
+        let msg = result.message?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.showOSD(icon: icon, text: (msg?.isEmpty == false) ? msg! : (self.activeWebHandoffIsFavorited ? "已收藏" : "已取消收藏"))
+        if result.refreshFeed == true {
+          self.pluginManager.refresh(pluginID: plugin.id)
+        }
+      } catch {
+        self.showOSD(icon: "exclamationmark.triangle", text: error.localizedDescription)
+      }
+    }
+  }
+
+  func runPluginAuxiliaryAction(actionID: String, plugin: InstalledPlugin) {
+    let trimmed = actionID.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return }
+    let auxAction = PluginAction(id: trimmed, title: "")
+    runPluginAction(auxAction, plugin: plugin, skipConfirmation: true)
   }
 
   func runPluginAction(
@@ -281,6 +484,33 @@ extension PlayerModel {
     params: [String: Any]? = nil,
     skipConfirmation: Bool = false
   ) {
+    if !skipConfirmation && params == nil, let picker = action.filePicker {
+      let panel = NSOpenPanel()
+      panel.allowsMultipleSelection = picker.allowMultiple ?? true
+      panel.canChooseFiles = true
+      panel.canChooseDirectories = picker.canChooseDirectories ?? true
+      if let title = picker.title, !title.isEmpty { panel.message = title }
+      if let prompt = picker.prompt, !prompt.isEmpty { panel.prompt = prompt }
+      if let exts = picker.allowedExtensions, !exts.isEmpty {
+        let types = exts.compactMap { UTType(filenameExtension: $0) }
+        if !types.isEmpty { panel.allowedContentTypes = types }
+      }
+      guard panel.runModal() == .OK else { return }
+      let paths = panel.urls.map(\.path)
+      guard !paths.isEmpty else { return }
+      let key = picker.paramKey ?? "paths"
+      runPluginAction(action, plugin: plugin, video: video, params: [key: paths], skipConfirmation: true)
+      return
+    }
+    if !skipConfirmation && params == nil, let inputPrompt = action.inputPrompt {
+      pluginManager.pendingActionInput = PendingPluginActionInput(
+        plugin: plugin,
+        action: action,
+        video: video,
+        prompt: inputPrompt
+      )
+      return
+    }
     if !skipConfirmation, let confirmation = action.confirmation {
       pluginManager.pendingActionConfirmation = PendingPluginActionConfirmation(
         plugin: plugin,
@@ -310,20 +540,60 @@ extension PlayerModel {
           var isDir: ObjCBool = false
           let exists = FileManager.default.fileExists(atPath: revealPath, isDirectory: &isDir)
           let targetURL = URL(fileURLWithPath: revealPath)
-          if exists && isDir.boolValue {
+          if exists && isDir.boolValue && !NSWorkspace.shared.isFilePackage(atPath: revealPath) {
             NSWorkspace.shared.open(targetURL)
           } else if exists {
             NSWorkspace.shared.activateFileViewerSelecting([targetURL])
           }
         }
+        var osdIcon = action.icon ?? "checkmark.circle"
+        if let targetVideo = video,
+           let currentIcon = action.icon,
+           currentIcon == "star" || currentIcon == "star.fill" {
+          let nextIsFav = (currentIcon == "star")
+          let nextIcon = nextIsFav ? "star.fill" : "star"
+          let nextTitle = nextIsFav ? "取消收藏" : "收藏"
+          osdIcon = nextIcon
+          self.pluginManager.syncItemActionToggleLocally(
+            pluginID: plugin.id,
+            videoID: targetVideo.id,
+            actionID: action.id,
+            oldIcon: currentIcon,
+            newIcon: nextIcon,
+            newTitle: nextTitle
+          )
+          if self.playbackOriginPluginID == plugin.id,
+             let origin = self.playbackOriginVideo,
+             origin.id == targetVideo.id {
+            let baseActions = origin.itemActions ?? targetVideo.itemActions ?? []
+            let updatedActions = baseActions.map { act -> PluginAction in
+              guard act.id == action.id else { return act }
+              return act.replacing(title: nextTitle, icon: nextIcon)
+            }
+            self.playbackOriginVideo = origin.replacingItemActions(updatedActions)
+          }
+        }
         if let message = result.message?.trimmingCharacters(in: .whitespacesAndNewlines),
            !message.isEmpty {
-          self.showOSD(icon: action.icon ?? "checkmark.circle", text: message)
+          self.showOSD(icon: osdIcon, text: message)
         }
         if result.clearLocalHistory == true {
           self.pluginManager.clearPluginHistory(for: plugin.id)
         }
+        let hasWebDestination: Bool = {
+          guard let rawWeb = result.webURL?.trimmingCharacters(in: .whitespacesAndNewlines),
+                !rawWeb.isEmpty,
+                let webURL = URL(string: rawWeb),
+                let scheme = webURL.scheme?.lowercased() else {
+            return false
+          }
+          return scheme == "http" || scheme == "https"
+        }()
+
         if result.refreshFeed == true {
+          if self.activeWebSession != nil && !hasWebDestination {
+            self.closeWebStage()
+          }
           self.pluginManager.refresh(pluginID: plugin.id)
         }
         if let videoToPlay = result.playVideo {
@@ -332,6 +602,16 @@ extension PlayerModel {
           }
           self.pluginManager.isStageHistoryExpanded = false
           self.playPluginVideo(videoToPlay, from: plugin)
+        }
+        if hasWebDestination,
+           let rawWeb = result.webURL?.trimmingCharacters(in: .whitespacesAndNewlines),
+           let webURL = URL(string: rawWeb) {
+          self.openWebStage(
+            url: webURL,
+            title: result.webTitle ?? video?.title,
+            originPluginID: plugin.id,
+            allowedHosts: result.webAllowedHosts
+          )
         }
       } catch {
         self.showOSD(icon: "exclamationmark.triangle", text: error.localizedDescription)
@@ -377,6 +657,7 @@ extension PlayerModel {
         thumbnailURL: item.thumbnailURL,
         heroImageURL: item.thumbnailURL,
         canonicalURL: item.canonicalURL,
+        publishedAt: nil,
         summary: nil,
         context: nil,
         topics: nil,
@@ -384,6 +665,38 @@ extension PlayerModel {
         itemActions: nil
       )
     playPluginVideo(video, from: plugin)
+  }
+
+  func openOrPlayPluginItem(_ item: PluginVideoItem, from plugin: InstalledPlugin) {
+    if let openID = item.openActionID?.trimmingCharacters(in: .whitespacesAndNewlines),
+       !openID.isEmpty {
+      let action = PluginAction(id: openID, title: item.title)
+      runPluginAction(action, plugin: plugin, video: item, skipConfirmation: true)
+      return
+    }
+    playPluginVideo(item, from: plugin)
+  }
+
+  func embeddedStageControls(for plugin: InstalledPlugin) -> EmbeddedStageControls? {
+    guard hasMedia,
+          let originID = playbackOriginPluginID,
+          originID == plugin.id,
+          let originVideo = playbackOriginVideo else {
+      return nil
+    }
+    let live = pluginManager.liveVideo(id: originVideo.id, pluginID: originID) ?? originVideo
+    let primary = pluginManager.effectiveItemActions(for: live, plugin: plugin)
+      .first { $0.destructive != true }
+    let isRunning = primary.map {
+      pluginManager.runningActionKey == "\(originID)::\(live.id)::\($0.id)"
+    } ?? false
+    return EmbeddedStageControls(
+      plugin: plugin,
+      video: live,
+      primaryAction: primary,
+      badge: live.badge,
+      isActionRunning: isRunning
+    )
   }
 
   func playPluginVideo(_ video: PluginVideoItem, from plugin: InstalledPlugin) {
@@ -426,6 +739,29 @@ extension PlayerModel {
           self.showOSD(icon: "exclamationmark.triangle", text: error.localizedDescription)
         }
       }
+    }
+  }
+
+  @discardableResult
+  func presentImportPluginPanel() -> Result<InstalledPlugin, Error>? {
+    let panel = NSOpenPanel()
+    panel.allowsMultipleSelection = false
+    panel.canChooseDirectories = true
+    panel.canChooseFiles = true
+    panel.allowedContentTypes = [.zip]
+    panel.message = "选择插件 .zip 压缩包或插件文件夹"
+    guard panel.runModal() == .OK, let sourceURL = panel.url else { return nil }
+    do {
+      let installed = try pluginManager.importPlugin(from: sourceURL)
+      showOSD(icon: "checkmark.circle.fill", text: "已导入：\(installed.manifest.name)")
+      if installed.manifest.installSetup?.options.isEmpty == false {
+        activePanel = .none
+        pendingPluginInstallSetup = installed
+      }
+      return .success(installed)
+    } catch {
+      showOSD(icon: "exclamationmark.triangle", text: error.localizedDescription)
+      return .failure(error)
     }
   }
 }
